@@ -60,6 +60,13 @@ Docker volume and survive container restarts.
 docker compose exec ollama ollama pull llama3.2
 ```
 
+To select a specific model without editing `.env` by hand, pass it to the
+Make target — it is written to `OLLAMA_MODEL` and pulled:
+
+```bash
+make enable-ai MODEL=qwen2.5:0.5b
+```
+
 For OrbStack deployments:
 
 ```bash
@@ -76,6 +83,19 @@ Supported models include any model available in the
 |----------|---------|-------------|
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | URL of the Ollama API endpoint |
 | `OLLAMA_MODEL` | `llama3.2` | AI model to use for analysis summaries |
+| `OLLAMA_TIMEOUT_SECONDS` | `120` | Wall-clock limit for a single review request |
+| `OLLAMA_NUM_THREADS` | `4` | CPU threads sent to Ollama for each request |
+| `OLLAMA_KEEP_ALIVE` | `5m` | How long the model stays loaded between reviews |
+
+`OLLAMA_NUM_THREADS` is pinned deliberately. Left to itself, Ollama uses the
+number of CPUs visible inside the container. Inside a VM that number does not
+reflect the CPU actually available to the guest — OrbStack, for example,
+enforces CPU limits as a cgroup quota, which is invisible to the process. ggml
+throughput collapses at high thread counts (measured on an 8-vCPU VM: 128 tok/s
+at 4 threads versus 0.5 tok/s at 8), so reviews would exceed the timeout and be
+reported as "AI provider unreachable". Keeping the value explicit means review
+latency does not depend on which execution backend or VM size the platform runs
+on.
 
 The Ollama URL and model are configured via environment variables. AI-assisted review itself is enabled through the admin settings page (Admin → Settings), not by an environment variable.
 

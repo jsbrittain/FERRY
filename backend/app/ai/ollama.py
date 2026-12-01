@@ -172,10 +172,19 @@ OUTPUT_REVIEW_PROMPT = (
 
 
 class OllamaProvider(AIProvider):
-    def __init__(self, base_url: str, model: str = "llama3.2", timeout: int = 120):
+    def __init__(
+        self,
+        base_url: str,
+        model: str = "llama3.2",
+        timeout: int = 120,
+        num_threads: int | None = None,
+        keep_alive: str = "5m",
+    ):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self.num_threads = num_threads
+        self.keep_alive = keep_alive
 
     def review(
         self, analysis_dir: Path, context: AIReviewContext | None = None
@@ -413,13 +422,17 @@ class OllamaProvider(AIProvider):
         return human_readable, binary_list, skipped
 
     def _call_ollama(self, prompt: str) -> str:
+        options: dict[str, int] = {}
+        if self.num_threads:
+            options["num_thread"] = self.num_threads
         body = json.dumps(
             {
                 "model": self.model,
                 "prompt": prompt,
                 "stream": False,
                 "format": REVIEW_RESPONSE_SCHEMA,
-                "keep_alive": 0,
+                "keep_alive": self.keep_alive,
+                "options": options,
             }
         ).encode("utf-8")
 

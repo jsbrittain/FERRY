@@ -212,20 +212,24 @@ certs:
 
 # Enable and prepare AI assistance.
 # Idempotent — safe to run at any time.
+#
+#   make enable-ai                     # use OLLAMA_MODEL from .env
+#   make enable-ai MODEL=qwen2.5:0.5b  # configure and pull a specific model
 OLLAMA_MODEL := $(shell grep '^OLLAMA_MODEL=' .env 2>/dev/null | cut -d= -f2-)
-OLLAMA_MODEL ?= llama3.2
+MODEL ?= $(OLLAMA_MODEL)
 
 enable-ai:
-	./scripts/setup-ai.sh
+	./scripts/setup-ai.sh "$(MODEL)"
 	@if [ -f .ferry-context ]; then \
+		AI_MODEL=$$(grep '^OLLAMA_MODEL=' .env | cut -d= -f2-); \
 		echo "Starting AI services..."; \
 		./scripts/platform.sh compose --profile ai up -d || { \
 			echo ""; \
 			echo "Failed to start AI services."; \
 			echo "Check Docker status and try again."; \
 			false; }; \
-		echo "Pulling AI model ($(OLLAMA_MODEL))..."; \
-		./scripts/platform.sh exec ollama ollama pull $(OLLAMA_MODEL) || { \
+		echo "Pulling AI model ($$AI_MODEL)..."; \
+		./scripts/platform.sh exec ollama ollama pull "$$AI_MODEL" || { \
 			echo ""; \
 			echo "Failed to pull AI model."; \
 			echo "Check network connectivity and Ollama status."; \
@@ -238,7 +242,7 @@ enable-ai:
 			if [ $$? -eq 0 ]; then \
 				echo ""; \
 				echo "=== AI assistance is operational ==="; \
-				echo "Model: $(OLLAMA_MODEL)"; \
+				echo "Model: $$AI_MODEL"; \
 				echo ""; \
 				echo "AI review is not yet enabled."; \
 				echo "Enable it in the admin interface:"; \

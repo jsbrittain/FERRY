@@ -58,6 +58,16 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://ollama:11434"
     ollama_model: str = "llama3.2"
     ollama_timeout_seconds: int = 120
+    # Ollama derives its thread count from the CPUs visible inside the
+    # container.  Inside a VM that count does not reflect the CPU actually
+    # available to the guest, and ggml throughput collapses at high thread
+    # counts (measured: 128 tok/s at 4 threads, 0.5 tok/s at 8).  Pin the
+    # thread count explicitly so review latency never depends on how many
+    # vCPUs the current execution backend happens to expose.
+    ollama_num_threads: int = 4
+    # Keep the model resident between reviews.  The default of 0 forces a
+    # full reload for every review, which is charged against the timeout.
+    ollama_keep_alive: str = "5m"
 
     image_registry_prefix: str = "ferry/builds"
 

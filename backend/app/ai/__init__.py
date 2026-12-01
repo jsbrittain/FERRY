@@ -9,6 +9,8 @@ def get_ai_provider() -> AIProvider:
         base_url=settings.ollama_base_url,
         model=settings.ollama_model,
         timeout=settings.ollama_timeout_seconds,
+        num_threads=settings.ollama_num_threads,
+        keep_alive=settings.ollama_keep_alive,
     )
 
 
