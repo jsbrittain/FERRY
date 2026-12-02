@@ -1,0 +1,38 @@
+// Minimal Nextflow pipeline used by the workflow-class end-to-end test.
+//
+// Two processes, one trivial container spawn each. It exists to prove the
+// execution path (build, preload, nested container, output harvest), not to do
+// any analysis.
+
+nextflow.enable.dsl=2
+
+process alpha {
+    container 'busybox:1.36'
+    publishDir '/output', mode: 'copy'
+    output:
+        path 'alpha.txt'
+    script:
+    """
+    echo "process alpha" > alpha.txt
+    hostname >> alpha.txt
+    id -u >> alpha.txt
+    """
+}
+
+process beta {
+    container 'busybox:1.36'
+    publishDir '/output', mode: 'copy'
+    output:
+        path 'beta.txt'
+    script:
+    """
+    echo "process beta" > beta.txt
+    hostname >> beta.txt
+    id -u >> beta.txt
+    """
+}
+
+workflow {
+    alpha()
+    beta()
+}
