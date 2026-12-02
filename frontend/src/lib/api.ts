@@ -279,6 +279,8 @@ export interface ExecutionEnvironment {
   status: string;
   image_reference: string;
   display_name: string;
+  /** Interpreters this environment can run, derived from its runtime. */
+  supported_interpreters: string[];
   created_at: string;
   updated_at: string;
 }

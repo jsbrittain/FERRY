@@ -13,6 +13,8 @@
 import { test, expect } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
+import { login } from "../helpers/auth";
+import { RESEARCHER_EMAIL } from "../helpers/setup";
 import {
   provisionExecutionTestProject,
   createExecutionBundle,
@@ -35,7 +37,7 @@ function fixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURE_DIR, name), "utf-8");
 }
 
-test("Nextflow workflow execution acceptance", async () => {
+test("Nextflow workflow execution acceptance", async ({ page }) => {
   test.setTimeout(900_000);
   const TS = Date.now();
   const bundleName = `Nextflow Workflow ${TS}`;
@@ -60,6 +62,17 @@ test("Nextflow workflow execution acceptance", async () => {
   // The declared image set is reviewable state, not a file inside the zip.
   const state = await getBundleState(project.id, bundleId);
   expect(state.images).toContain("ubuntu:24.04");
+
+  // The UI must offer only what the environment can run: a workflow environment
+  // executes Nextflow, so the interpreter is Nextflow and the entrypoint is a
+  // .nf file. (API-only coverage missed both of these gaps once.)
+  await login(page, RESEARCHER_EMAIL, "researcher");
+  await page.goto(`/projects/${project.id}/analysis/${bundleId}`);
+  await expect(page.locator("#edit-interpreter")).toHaveValue("nextflow");
+  await expect(page.locator("#edit-interpreter")).toContainText("Nextflow");
+  await expect(page.locator("#edit-entrypoint")).toContainText("main.nf", {
+    timeout: 15000,
+  });
 
   // === SUBMIT (researcher) & APPROVE (moderator) ===
   await submitBundleAsResearcher(project.id, bundleId);

@@ -5,6 +5,11 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import {
+  entrypointHint,
+  interpreterExtensions,
+  interpreterLabel,
+} from "@/lib/interpreters";
+import {
   AnalysisBundle,
   BundleFile,
   DataResource,
@@ -393,14 +398,32 @@ export default function AnalysisDetailPage() {
   }, [bundle?.status, projectId]);
 
   // Entrypoint candidates from files
+  const selectedEnv = useMemo(
+    () => environments.find((e) => e.id === editEnvId),
+    [environments, editEnvId],
+  );
+
+  // Offered by the environment itself: a workflow environment runs Nextflow, a
+  // language environment runs its interpreter and a shell. With no environment
+  // selected there is nothing to choose from, so the select is disabled.
+  const availableInterpreters = useMemo(
+    () =>
+      selectedEnv?.supported_interpreters?.length
+        ? selectedEnv.supported_interpreters
+        : [],
+    [selectedEnv],
+  );
+
   const entrypointCandidates = useMemo(() => {
-    const candidates = bundleFiles.filter((f) => {
-      const topLevel = !f.path.includes("/");
-      const ext = f.path.split(".").pop()?.toLowerCase();
-      return topLevel && (ext === "py" || ext === "r" || ext === "sh");
-    });
-    return candidates.map((f) => f.path);
-  }, [bundleFiles]);
+    const allowed = interpreterExtensions(editInterpreter);
+    return bundleFiles
+      .filter((f) => !f.path.includes("/"))
+      .filter((f) => {
+        const ext = f.path.split(".").pop()?.toLowerCase();
+        return ext !== undefined && allowed.includes(ext);
+      })
+      .map((f) => f.path);
+  }, [bundleFiles, editInterpreter]);
 
   const handleSaveDraft = async () => {
     setSavingDraft(true);
@@ -543,7 +566,7 @@ export default function AnalysisDetailPage() {
             <div style={{ fontSize: "0.8rem", color: "var(--color-text-secondary)", marginBottom: "var(--spacing-xs)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>
               Interpreter
             </div>
-            <div>{bundle.interpreter === "python" ? "Python" : bundle.interpreter === "shell" ? "Shell" : bundle.interpreter === "r" ? "R" : bundle.interpreter}</div>
+            <div>{interpreterLabel(bundle.interpreter)}</div>
           </div>
 
           <div style={{ marginBottom: "var(--spacing-md)" }}>
@@ -1008,7 +1031,15 @@ export default function AnalysisDetailPage() {
               <select
                 id="edit-env"
                 value={editEnvId}
-                onChange={(e) => setEditEnvId(e.target.value)}
+                onChange={(e) => {
+                  const envId = e.target.value;
+                  setEditEnvId(envId);
+                  const env = environments.find((x) => x.id === envId);
+                  const supported = env?.supported_interpreters ?? [];
+                  if (supported.length > 0 && !supported.includes(editInterpreter)) {
+                    setEditInterpreter(supported[0]);
+                  }
+                }}
                 style={{
                   width: "100%",
                   padding: "var(--spacing-xs) var(--spacing-sm)",
@@ -1119,7 +1150,7 @@ export default function AnalysisDetailPage() {
                 </select>
               ) : bundleFiles.length > 0 ? (
                 <div style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", fontStyle: "italic" }}>
-                  No entrypoint candidates detected. Add a .py, .R, or .sh file at the top level.
+                  No entrypoint candidates detected. Add a {entrypointHint(editInterpreter)} file at the top level.
                 </div>
               ) : (
                 <div style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", fontStyle: "italic" }}>
@@ -1138,6 +1169,7 @@ export default function AnalysisDetailPage() {
               <select
                 id="edit-interpreter"
                 value={editInterpreter}
+                disabled={availableInterpreters.length === 0}
                 onChange={(e) => setEditInterpreter(e.target.value)}
                 style={{
                   width: "100%",
@@ -1148,9 +1180,11 @@ export default function AnalysisDetailPage() {
                   background: "var(--color-bg)",
                 }}
               >
-                <option value="python">Python</option>
-                <option value="shell">Shell</option>
-                <option value="r">R</option>
+                {availableInterpreters.map((value) => (
+                  <option key={value} value={value}>
+                    {interpreterLabel(value)}
+                  </option>
+                ))}
               </select>
             </div>
 

@@ -28,7 +28,9 @@ export function createZip(files: ZipEntry[]): Buffer {
     }
   }
   const entries: ZipEntry[] = [
-    ...[...directories].sort().map((name) => ({ name, content: "" })),
+    ...Array.from(directories)
+      .sort()
+      .map((name) => ({ name, content: "" })),
     ...files,
   ];
 
