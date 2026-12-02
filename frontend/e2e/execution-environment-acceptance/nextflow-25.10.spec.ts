@@ -73,9 +73,12 @@ test("Nextflow workflow execution acceptance", async () => {
     await pollBuild(project.id, bundleId, api);
   } catch (error) {
     const message = String(error);
-    if (/sysbox|runtime|docker/i.test(message)) {
-      test.skip(true, `workflow execution requires Sysbox: ${message}`);
+    if (message.includes("SYSBOX_RUNTIME_UNAVAILABLE")) {
+      // Printed so the skip reason is visible in CI logs, not just the report.
+      console.log(`Skipping: the Sysbox runtime is not available. ${message}`);
+      test.skip(true, "workflow execution requires Sysbox");
     }
+    // Any other build failure is a real failure and must not be masked.
     throw error;
   } finally {
     await api.dispose();

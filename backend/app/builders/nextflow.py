@@ -147,6 +147,19 @@ class NextflowBuilder(EnvironmentBuilder):
         client = docker.from_env(timeout=max(600, timeout))
         container = None
 
+        # Distinguish "this host cannot run the workflow class" from "the build
+        # failed". The acceptance test skips on the former and fails on the
+        # latter; without a marker it cannot tell them apart.
+        if "sysbox-runc" not in (client.info().get("Runtimes") or {}):
+            return BuildResult(
+                success=False,
+                build_log=(
+                    "SYSBOX_RUNTIME_UNAVAILABLE: the Sysbox runtime is not "
+                    "registered with Docker, so the workflow execution class "
+                    "cannot run. Install it with scripts/setup-sysbox.sh."
+                ),
+            )
+
         try:
             client.images.get(base_image)
         except ImageNotFound:

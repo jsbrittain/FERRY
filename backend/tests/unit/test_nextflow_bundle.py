@@ -194,6 +194,59 @@ class TestBuilder:
         identity = NextflowBuilder().runtime_identity(environment)
         assert identity.endswith("ferry/nextflow-25.10:latest")
 
+    def test_build_marks_missing_sysbox_runtime(self, tmp_path: Path, monkeypatch):
+        class FakeClient:
+            def info(self):
+                return {"Runtimes": {"runc": {"path": "/usr/bin/runc"}}}
+
+        monkeypatch.setattr(
+            "app.builders.nextflow.docker.from_env", lambda **kwargs: FakeClient()
+        )
+        (tmp_path / "ferry.yml").write_text(MANIFEST)
+        (tmp_path / "nextflow.config").write_text(CONFIG)
+
+        result = NextflowBuilder().build(
+            bundle_path=tmp_path,
+            dockerfile=None,
+            base_image="ferry/nextflow-25.10:latest",
+            image_tag="ferry/builds/nextflow-25.10:test",
+        )
+
+        assert result.success is False
+        # The marker is what lets the acceptance test skip instead of fail.
+        assert "SYSBOX_RUNTIME_UNAVAILABLE" in result.build_log
+
+    def test_build_proceeds_when_sysbox_is_registered(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from docker.errors import ImageNotFound
+
+        class FakeImages:
+            def get(self, name):
+                raise ImageNotFound(name)
+
+        class FakeClient:
+            images = FakeImages()
+
+            def info(self):
+                return {"Runtimes": {"runc": {}, "sysbox-runc": {}}}
+
+        monkeypatch.setattr(
+            "app.builders.nextflow.docker.from_env", lambda **kwargs: FakeClient()
+        )
+        (tmp_path / "ferry.yml").write_text(MANIFEST)
+        (tmp_path / "nextflow.config").write_text(CONFIG)
+
+        result = NextflowBuilder().build(
+            bundle_path=tmp_path,
+            dockerfile=None,
+            base_image="ferry/nextflow-25.10:latest",
+            image_tag="ferry/builds/nextflow-25.10:test",
+        )
+
+        assert "SYSBOX_RUNTIME_UNAVAILABLE" not in result.build_log
+        assert "not available locally" in result.build_log
+
 
 class TestApplyManifest:
     def test_populates_declared_images_and_provenance(self, tmp_path: Path):

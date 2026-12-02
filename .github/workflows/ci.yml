@@ -57,7 +57,7 @@ jobs:
         ADMIN_PASSWORD=$(grep ^ADMIN_PASSWORD= ../.env | sed 's/^ADMIN_PASSWORD=//') \
         MAINTAINER_EMAIL=maintainer@ferry.local \
         MAINTAINER_PASSWORD=maintainer \
-        npx playwright test
+        npx playwright test --reporter=line
 
     - name: Collect logs on failure
       if: failure()
