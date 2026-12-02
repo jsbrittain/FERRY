@@ -23,14 +23,25 @@ class EnvironmentBuilder(ABC):
 
     @classmethod
     @abstractmethod
-    def get_template_dockerfile(cls) -> Path: ...
+    def get_template_dockerfile(cls) -> Path | None:
+        """Template used for institutional builds, or None when the builder
+        takes its base from the execution environment's own image."""
+
+    def runtime_identity(self, environment) -> str:
+        """Content identity of the environment's runtime.
+
+        Mixed into the build cache key by the caller. Empty when the base image
+        does not define the environment (for Python, dependencies live in the
+        bundle, so the bundle hash is the whole key).
+        """
+        return ""
 
     @abstractmethod
     def build(
         self,
         *,
         bundle_path: Path,
-        dockerfile: Path,
+        dockerfile: Path | None,
         base_image: str,
         image_tag: str,
         timeout: int = 3600,

@@ -12,7 +12,12 @@ def _display_name(runtime: str) -> str:
             version_parts.append(part)
         else:
             break
-    lang_map = {"python": "Python", "r": "R", "conda": "Conda"}
+    lang_map = {
+        "python": "Python",
+        "r": "R",
+        "conda": "Conda",
+        "nextflow": "Nextflow",
+    }
     label = lang_map.get(lang, lang.capitalize())
     version = ".".join(version_parts) if version_parts else ""
     return f"{label} {version}".strip()
@@ -26,6 +31,7 @@ class ExecutionEnvironmentRead(BaseModel):
     description: str
     status: str
     image_reference: str
+    runtime_digest: str = ""
     validation_setup_command: str | None = None
     created_at: datetime
     updated_at: datetime

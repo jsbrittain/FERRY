@@ -67,6 +67,13 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
         dependency_hash = _compute_custom_hash(bundle_path, builder)
     else:
         dependency_hash = builder.dependency_hash(bundle_path)
+        # The runtime is part of the artefact: a rebuilt runtime under the same
+        # tag must not reuse execution images built from the previous one.
+        identity = builder.runtime_identity(bundle.execution_environment)
+        if identity:
+            dependency_hash = hashlib.sha256(
+                f"{dependency_hash}:{identity}".encode("utf-8")
+            ).hexdigest()
 
     cached = get_cached_image(db, bundle.execution_environment_id, dependency_hash)
     if cached is not None:

@@ -91,6 +91,7 @@ def _load_artefact_directory(dir_path: Path, artefact_dirs: list[Path]) -> list[
             "description": data.get("description", ""),
             "status": data.get("status", "active"),
             "image_reference": data.get("image_reference", ""),
+            "runtime_digest": data.get("runtime_digest", ""),
             "definition_path": artefact_dir.name,
             "validation_setup_command": validation.get("setup_command"),
         }

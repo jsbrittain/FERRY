@@ -1,15 +1,14 @@
 """Builder for the Nextflow execution class.
 
-A Nextflow bundle does not install dependencies into an image; it declares the
-container images its tasks run in. The build therefore has two parts:
+The runtime image belongs to the execution environment: it is built locally from
+the environment's artefact directory (pinned Nextflow version, nested Docker
+daemon, FERRY entrypoint). This builder does not build a runtime.
 
-1. build the *runtime* image — Java, Nextflow and a Docker CLI/daemon — from an
-   institutional template;
-2. preload the declared task images into that image's inner daemon and commit
-   the result, so execution needs neither a registry nor a network.
-
-The commit is the mechanism that makes the image set the allowlist: a job can
-only run images that are already inside it.
+What it does build is the *execution image*: the environment runtime with the
+container images the bundle declares preloaded into its inner daemon, committed
+back into a single image. That commit is what makes the image set the allowlist
+— a job can only run images that are already inside it, because execution has no
+network to obtain anything else.
 """
 
 from __future__ import annotations
@@ -33,14 +32,6 @@ from app.services.nextflow_bundle import (
 )
 
 logger = logging.getLogger("builders.nextflow")
-
-TEMPLATE_DIR = (
-    Path(__file__).resolve().parent.parent.parent / "builder_templates" / "nextflow"
-)
-
-# Bump when the runtime template changes materially, so cached execution images
-# are not reused across incompatible runtimes.
-RUNTIME_TEMPLATE_VERSION = "2"
 
 READY_MARKER = "FERRY_COMMIT_READY"
 
@@ -89,21 +80,38 @@ class NextflowBuilder(EnvironmentBuilder):
         return "ferry.yml"
 
     @classmethod
-    def get_template_dockerfile(cls) -> Path:
-        return TEMPLATE_DIR / "Dockerfile"
+    def get_template_dockerfile(cls) -> Path | None:
+        # The runtime is the execution environment's own image, not a template.
+        return None
+
+    def runtime_identity(self, environment) -> str:
+        """The environment's runtime, as part of the build cache key.
+
+        Includes the recorded digest so that rebuilding a runtime under the same
+        tag invalidates cached execution images (a local image has no registry
+        identity of its own).
+        """
+        if environment is None:
+            return ""
+        return ":".join(
+            part
+            for part in (
+                environment.runtime,
+                environment.image_reference,
+                getattr(environment, "runtime_digest", "") or "",
+            )
+            if part
+        )
 
     def dependency_hash(self, bundle_path: Path) -> str:
-        """Content key for the image set plus the runtime template.
+        """Content key for the declared image set.
 
         Declared references are hashed as written. Pinning by digest makes this
         a true content address; pinning by tag makes it tag-addressed, which is
         convenient but will not notice an upstream tag being repointed.
         """
         manifest = read_manifest(bundle_path)
-        payload = {
-            "images": sorted(manifest.images),
-            "runtime_template": RUNTIME_TEMPLATE_VERSION,
-        }
+        payload = {"images": sorted(manifest.images)}
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -114,17 +122,18 @@ class NextflowBuilder(EnvironmentBuilder):
         self,
         *,
         bundle_path: Path,
-        dockerfile: Path,
+        dockerfile: Path | None,
         base_image: str,
         image_tag: str,
         timeout: int = 3600,
     ) -> BuildResult:
-        if Path(dockerfile).resolve().parent != TEMPLATE_DIR.resolve():
+        if dockerfile is not None and Path(dockerfile).parent == Path(bundle_path):
             return BuildResult(
                 success=False,
                 build_log=(
                     "Custom builds are not supported for the Nextflow execution "
-                    "class. Container images are declared in ferry.yml."
+                    "class. Container images are declared in ferry.yml and the "
+                    "runtime is provided by the execution environment."
                 ),
             )
 
@@ -133,40 +142,24 @@ class NextflowBuilder(EnvironmentBuilder):
         if drift:
             return BuildResult(success=False, build_log=drift)
 
-        # Committing a multi-GB execution image is slow; the docker-py default
-        # read timeout (60s) is not enough for it.
-        client = docker.from_env(timeout=max(600, timeout))
         started = time.time()
-        log_lines: list[str] = []
-        runtime_tag = f"{image_tag}-runtime"
+        log_lines = [f"[build] runtime image: {base_image}"]
+        client = docker.from_env(timeout=max(600, timeout))
         container = None
 
         try:
-            try:
-                client.images.get(base_image)
-            except ImageNotFound:
-                log_lines.append(f"[build] pulling base image {base_image}")
-                client.images.pull(base_image)
+            client.images.get(base_image)
+        except ImageNotFound:
+            return BuildResult(
+                success=False,
+                build_log=(
+                    f"Execution environment image '{base_image}' is not available "
+                    "locally. Build environment images with scripts/bootstrap.sh "
+                    "(or scripts/upgrade.sh) before approving Nextflow bundles."
+                ),
+            )
 
-            log_lines.append(f"[build] building Nextflow runtime from {TEMPLATE_DIR}")
-            try:
-                _, build_log = client.images.build(
-                    path=str(TEMPLATE_DIR),
-                    tag=runtime_tag,
-                    buildargs={"BASE_IMAGE": base_image},
-                    rm=True,
-                    forcerm=True,
-                    timeout=timeout,
-                )
-                for chunk in build_log:
-                    if isinstance(chunk, dict):
-                        msg = chunk.get("stream", "").strip()
-                        if msg:
-                            log_lines.append(msg)
-            except DockerException as e:
-                log_lines.append(f"[build] runtime image build failed: {e}")
-                return self._failed(log_lines, started)
-
+        try:
             script = BUILD_SCRIPT.replace(
                 "__IMAGES__", " ".join(shlex.quote(ref) for ref in manifest.images)
             ).replace("__MARKER__", READY_MARKER)
@@ -176,7 +169,7 @@ class NextflowBuilder(EnvironmentBuilder):
                 f"inner daemon of a Sysbox container"
             )
             container = client.containers.run(
-                runtime_tag,
+                base_image,
                 command=["bash", "-c", script],
                 name=f"ferry-build-{uuid.uuid4().hex[:12]}",
                 runtime="sysbox-runc",
@@ -189,13 +182,11 @@ class NextflowBuilder(EnvironmentBuilder):
             )
 
             if not self._wait_for_marker(container, timeout=timeout):
-                logs = self._container_logs(container)
                 log_lines.append("[build] image load did not complete")
-                log_lines.append(logs)
+                log_lines.append(self._container_logs(container))
                 return self._failed(log_lines, started)
 
-            load_logs = self._container_logs(container)
-            log_lines.append(load_logs)
+            log_lines.append(self._container_logs(container))
 
             repository, _, tag = image_tag.rpartition(":")
             log_lines.append(f"[build] committing {image_tag}")
@@ -204,16 +195,15 @@ class NextflowBuilder(EnvironmentBuilder):
             # Confirm the commit produced a usable image before reporting success.
             client.images.get(image_tag)
 
+        except DockerException as e:
+            log_lines.append(f"[build] failed: {e}")
+            return self._failed(log_lines, started)
         finally:
             if container is not None:
                 try:
                     container.remove(force=True)
                 except DockerException:
                     logger.warning("could not remove build container", exc_info=True)
-            try:
-                client.images.remove(runtime_tag, force=True)
-            except (ImageNotFound, DockerException):
-                pass
 
         duration = time.time() - started
         log_lines.append(f"[build] committed {image_tag} in {duration:.1f}s")
