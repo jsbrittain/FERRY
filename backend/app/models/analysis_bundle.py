@@ -77,6 +77,12 @@ class AnalysisBundle(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     outputs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     parameters: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Declared container images (Nextflow execution class), parsed from the
+    # bundle's ferry.yml at upload so a reviewer can see exactly what will run
+    # before approving. Empty for other interpreters.
+    images: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    source_repo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_commit: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     build_strategy: Mapped[BuildStrategy] = mapped_column(
         Enum(BuildStrategy, name="build_strategy", values_callable=enum_values),
         nullable=False,

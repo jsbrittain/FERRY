@@ -41,6 +41,11 @@ inherit that. The inner daemon is started with `--iptables=false`.
 | PIDs | The job's cgroup; nextflow needs a higher floor than other classes |
 | Disk | **Not** capped; see the disk-usage issue |
 
+Nextflow reads its available memory from the job's cgroup, so the budget is
+already visible to the scheduler: a task requesting more than the job allows is
+rejected with "requirement exceeds available memory" rather than being
+OOM-killed mid-run. No separate budget needs to be injected.
+
 The runtime itself costs roughly 600–700 MB before any task runs. A job whose
 cap is below that fails before the pipeline starts.
 

@@ -5,6 +5,7 @@ import pytest
 from app.builders.nextflow import NextflowBuilder, _split_ref
 from app.services.nextflow_bundle import (
     ManifestError,
+    apply_manifest,
     declared_containers,
     parse_manifest,
     read_manifest,
@@ -166,3 +167,47 @@ class TestBuilder:
         builder = registry.get_for_runtime("nextflow-1.0")
         assert builder is not None
         assert builder.identifier() == "nextflow"
+
+    def test_runtime_identity_includes_digest(self):
+        from types import SimpleNamespace
+
+        environment = SimpleNamespace(
+            runtime="nextflow-25.10",
+            image_reference="ferry/nextflow-25.10:latest",
+            runtime_digest="sha256:" + "c" * 64,
+        )
+        identity = NextflowBuilder().runtime_identity(environment)
+        assert "nextflow-25.10" in identity
+        assert "sha256:" in identity
+
+    def test_runtime_identity_without_environment(self):
+        assert NextflowBuilder().runtime_identity(None) == ""
+
+    def test_runtime_identity_without_digest(self):
+        from types import SimpleNamespace
+
+        environment = SimpleNamespace(
+            runtime="nextflow-25.10",
+            image_reference="ferry/nextflow-25.10:latest",
+            runtime_digest="",
+        )
+        identity = NextflowBuilder().runtime_identity(environment)
+        assert identity.endswith("ferry/nextflow-25.10:latest")
+
+
+class TestApplyManifest:
+    def test_populates_declared_images_and_provenance(self, tmp_path: Path):
+        from types import SimpleNamespace
+
+        (tmp_path / "ferry.yml").write_text(MANIFEST)
+        bundle = SimpleNamespace(images=[], source_repo="", source_commit="")
+        apply_manifest(bundle, tmp_path)
+        assert bundle.images == ["articnetworkorg/bdbv-genepi:1.0.10"]
+        assert bundle.source_repo == "https://github.com/artic-network/bdbv-genepi-nf"
+        assert bundle.source_commit.startswith("af5be65")
+
+    def test_missing_manifest_raises(self, tmp_path: Path):
+        from types import SimpleNamespace
+
+        with pytest.raises(ManifestError):
+            apply_manifest(SimpleNamespace(), tmp_path)

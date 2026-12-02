@@ -42,6 +42,7 @@ from app.schemas.analysis_bundle import (
     AnalysisBundleCreate,
     AnalysisBundleRead,
     AnalysisBundleUpdate,
+    Interpreter,
 )
 from app.schemas.data_resource import DataResourceRead
 from app.schemas.execution_request import (
@@ -72,6 +73,7 @@ from app.services.execution_request_service import (
     list_execution_requests,
     request_to_read,
 )
+from app.services.nextflow_bundle import ManifestError, apply_manifest
 from app.services.notification_triggers import trigger_bundle_submitted_notifications
 from app.services.output_set_service import (
     get_output_set_by_execution,
@@ -147,6 +149,9 @@ def _bundle_to_read(bundle: AnalysisBundle, build_log: str = "") -> AnalysisBund
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
         parameters=bundle.parameters,
+        images=bundle.images or [],
+        source_repo=bundle.source_repo,
+        source_commit=bundle.source_commit,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
         build_error=bundle.build_error,
@@ -521,6 +526,22 @@ async def post_project_bundle_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": store_path})
+
+    # A Nextflow bundle must declare its container images. Reading the manifest
+    # here makes the image set reviewable state, and turns a missing or
+    # malformed ferry.yml into an upload error rather than an approval-time one.
+    if bundle.interpreter == Interpreter.NEXTFLOW.value:
+        try:
+            apply_manifest(bundle, store.get_path(bundle.id))
+        except ManifestError as e:
+            store.delete(bundle.id)
+            db.delete(bundle)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(e),
+            )
+        db.commit()
 
     db.refresh(bundle)
     return _bundle_to_read(bundle)

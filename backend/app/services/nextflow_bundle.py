@@ -87,6 +87,18 @@ def read_manifest(bundle_path: Path) -> NextflowManifest:
     return parse_manifest(path.read_text(), origin=str(path))
 
 
+def apply_manifest(bundle, bundle_path: Path) -> None:
+    """Copy the declared images and provenance onto an AnalysisBundle.
+
+    Raises ManifestError if the bundle has no usable manifest; callers decide
+    whether that is an upload error or a build failure.
+    """
+    manifest = read_manifest(bundle_path)
+    bundle.images = list(manifest.images)
+    bundle.source_repo = manifest.source_repo or ""
+    bundle.source_commit = manifest.source_commit or ""
+
+
 def declared_containers(bundle_path: Path) -> list[str]:
     """Container references the pipeline itself asks for, best-effort.
 

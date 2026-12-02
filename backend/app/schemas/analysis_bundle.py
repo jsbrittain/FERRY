@@ -87,6 +87,9 @@ class AnalysisBundleRead(BaseModel):
     resource_identifiers: list[str] = []
     outputs: list[str] = []
     parameters: dict = {}
+    images: list[str] = []
+    source_repo: str = ""
+    source_commit: str = ""
     created_at: datetime
     updated_at: datetime
     project_name: str = ""
