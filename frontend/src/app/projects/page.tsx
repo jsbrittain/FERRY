@@ -14,6 +14,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
 import ProjectDialog from "@/components/ProjectDialog";
+import { mapWithConcurrency } from "@/lib/concurrency";
 
 interface ProjectCounts {
   draft: number;
@@ -80,8 +81,13 @@ export default function ProjectsPage() {
       const projectList = await getProjects();
       setProjects(projectList);
 
-      const results = await Promise.allSettled(
-        projectList.map(async (project) => {
+      // Three requests per project: fire a handful at a time rather than all at
+      // once, or the backend's connection pool is exhausted and every request
+      // waits for the pool timeout.
+      const results = await mapWithConcurrency(
+        projectList,
+        4,
+        async (project) => {
           const [bundles, executions, outputSets] = await Promise.all([
             getProjectBundles(project.id).catch(() => [] as AnalysisBundle[]),
             getProjectExecutionRequests(project.id).catch(
@@ -108,7 +114,7 @@ export default function ProjectsPage() {
             ).length,
             released: outputSets.filter((o) => o.status === "released").length,
           };
-        }),
+        },
       );
 
       const countMap: Record<string, ProjectCounts> = {};
