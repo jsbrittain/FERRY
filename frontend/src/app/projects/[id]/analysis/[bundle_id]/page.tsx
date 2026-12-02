@@ -425,6 +425,18 @@ export default function AnalysisDetailPage() {
       .map((f) => f.path);
   }, [bundleFiles, editInterpreter]);
 
+  // With a single candidate there is nothing to decide, so select it. Waits for
+  // files to load so it cannot clear an entrypoint saved on the bundle.
+  useEffect(() => {
+    if (bundleFiles.length === 0) return;
+    if (
+      entrypointCandidates.length === 1 &&
+      editEntrypoint !== entrypointCandidates[0]
+    ) {
+      setEditEntrypoint(entrypointCandidates[0]);
+    }
+  }, [bundleFiles.length, entrypointCandidates, editEntrypoint]);
+
   const handleSaveDraft = async () => {
     setSavingDraft(true);
     setError(null);

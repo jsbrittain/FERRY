@@ -73,6 +73,8 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
   await expect(page.locator("#edit-entrypoint")).toContainText("main.nf", {
     timeout: 15000,
   });
+  // With exactly one candidate it is selected automatically.
+  await expect(page.locator("#edit-entrypoint")).toHaveValue("main.nf");
 
   // === SUBMIT (researcher) & APPROVE (moderator) ===
   await submitBundleAsResearcher(project.id, bundleId);
