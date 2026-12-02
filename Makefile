@@ -8,7 +8,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= native
 
-.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -309,7 +309,7 @@ dev: restart
 # Drops the file-backed cache to avoid stale last-failed artefacts.
 # Depends on a running stack (make restart / make dev).
 test-backend:
-	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration tests/smoke -v --no-header -q --tb=short -p no:cacheprovider
+	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration -v --no-header -q --tb=short -p no:cacheprovider
 
 # Run the execution (worker) integration test suite.
 # Worker source and test files are copied into the container at runtime;
@@ -317,12 +317,24 @@ test-backend:
 # normal package lookup.  Depends on a running stack (make restart / make dev).
 test-execution:
 	@echo "Preparing worker test environment..."
-	./scripts/platform.sh compose exec --user root backend mkdir -p /worker_src /worker_tests 2>/dev/null
-	./scripts/platform.sh compose cp worker backend:/worker_src/worker 2>/dev/null
-	./scripts/platform.sh compose cp worker/tests backend:/worker_tests 2>/dev/null
+	# No host-side redirection here: `platform.sh compose` becomes `multipass exec`
+	# on the Multipass backend, and redirecting its output from the host hangs.
+	./scripts/platform.sh compose exec --user root backend mkdir -p /worker_src /worker_tests
+	./scripts/platform.sh compose cp worker backend:/worker_src/worker
+	./scripts/platform.sh compose cp worker/tests backend:/worker_tests
 	@echo "Running worker tests..."
 	./scripts/platform.sh compose exec -e PYTHONPATH=/worker_src/worker backend \
 		python3 -m pytest /worker_tests/ -v --tb=short -p no:cacheprovider
+
+# Run smoke tests from the host against the running deployment.
+# These exercise the public TLS endpoint, so they must run where the platform is
+# reachable (the VM address, not the container's localhost).
+test-smoke:
+	@BASE=$$(sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context 2>/dev/null || true); \
+	if [ -z "$$BASE" ] && [ -f .env ]; then \
+		BASE=$$(sed -n 's/^PUBLIC_URL=//p' .env 2>/dev/null || true); \
+	fi; \
+	cd backend && FERRY_REACHABLE_URL="$${BASE:-https://localhost}" $(PYTHON) -m pytest tests/smoke -v --no-header -q
 
 dev-destroy:
 	./scripts/platform.sh compose down
@@ -365,6 +377,7 @@ test:
 	$(MAKE) test-backend || failed=1; \
 	echo ""; \
 	$(MAKE) test-execution || failed=1; \
+	$(MAKE) test-smoke || failed=1; \
 	echo ""; \
 	if [ $$failed -eq 0 ]; then echo "=== All tests passed ==="; else echo "=== Some tests failed ==="; exit 1; fi
 

@@ -840,16 +840,31 @@ make test         # run tests
 - `make playwright` — run acceptance tests through Playwright.  The target
   URL is derived from the standard resolution hierarchy:
   `PLAYWRIGHT_BASE_URL > FERRY_REACHABLE_URL > PUBLIC_URL > https://localhost`
-- `make playwright CMD=e2e/acceptance/researcher.spec.ts` — run researcher persona acceptance test
-- `make playwright CMD=e2e/acceptance/administrator.spec.ts` — run administrator persona acceptance test
-- `make playwright CMD=e2e/acceptance/moderator.spec.ts` — run moderator persona acceptance test
-- `make playwright CMD=e2e/acceptance/maintainer.spec.ts` — run maintainer persona acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts` — run python-3.14 EE acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts` — run python-3.13 EE acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts` — run conda EE acceptance test
+- `npx playwright test e2e/acceptance/researcher.spec.ts` — run a single spec
+  (from `frontend/`; `make playwright` runs the whole suite and takes no argument)
 - `python -m pytest backend/tests/unit -v` — unit tests only (no database required)
 - `python -m pytest backend/tests/integration -v` — integration tests (requires full stack running for non-native targets)
-- `python -m pytest backend/tests/smoke -v` — smoke tests (requires full stack running)
+- `make test-smoke` — smoke tests against the live deployment, run from the host
+  because they exercise the public TLS endpoint
+
+#### Test skips
+
+Do not add skips to the test suite. A skipped test reports success while proving
+nothing, and CI summarises it as "N skipped" without naming what went uncovered.
+
+- Tests **fail** when a prerequisite is missing. Name the prerequisite in the
+  failure message (for example the builder's `SYSBOX_RUNTIME_UNAVAILABLE`, which
+  also says how to fix it).
+- If a suite cannot run in a particular environment, exclude it **explicitly** in
+  that environment's configuration (CI workflow, command line), where the
+  exclusion is visible and reviewable — never with a conditional skip inside the
+  test.
+- Infrastructure a suite depends on (system packages, a running stack, a
+  container runtime) is a prerequisite of the suite, not an optional capability.
+- A host that cannot support a prerequisite (for example a backend run directly
+  under Docker Desktop, which cannot install Sysbox) excludes the affected spec
+  on the command line; the test itself never skips.
+
 
 ### Authentication configuration
 

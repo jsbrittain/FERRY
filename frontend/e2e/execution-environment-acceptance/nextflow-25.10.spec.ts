@@ -67,19 +67,12 @@ test("Nextflow workflow execution acceptance", async () => {
 
   // === BUILD ===
   // The build pulls the declared image inside a Sysbox container and commits
-  // the result; without Sysbox it cannot run, so skip rather than fail.
+  // the result. A failure here is a failure: the installation advertises this
+  // execution class, and the builder reports SYSBOX_RUNTIME_UNAVAILABLE with
+  // install instructions if the runtime is missing.
   const api = await researcherContext();
   try {
     await pollBuild(project.id, bundleId, api);
-  } catch (error) {
-    const message = String(error);
-    if (message.includes("SYSBOX_RUNTIME_UNAVAILABLE")) {
-      // Printed so the skip reason is visible in CI logs, not just the report.
-      console.log(`Skipping: the Sysbox runtime is not available. ${message}`);
-      test.skip(true, "workflow execution requires Sysbox");
-    }
-    // Any other build failure is a real failure and must not be masked.
-    throw error;
   } finally {
     await api.dispose();
   }

@@ -34,9 +34,6 @@ ferry = "app.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = [
-    "smoke: marks tests that require the full deployed stack",
-]
 
 [tool.ruff]
 target-version = "py311"
