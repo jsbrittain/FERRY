@@ -1,6 +1,7 @@
 import { request, type APIRequestContext, type Download } from "@playwright/test";
 import { execSync } from "child_process";
 import * as fs from "fs";
+import { createZip } from "./zip";
 import {
   ensureTermsPublished,
   RESEARCHER_EMAIL,
@@ -287,4 +288,165 @@ export async function verifyArchiveContents(
       throw new Error(`Expected file "${file}" not found in archive`);
     }
   }
+}
+
+// --- Workflow execution class (Nextflow) -----------------------------------
+
+export interface BundleFile {
+  name: string;
+  content: string;
+}
+
+/** Import a zip of bundle files as the researcher who owns the project. */
+export async function uploadBundleZip(
+  projectId: string,
+  bundleId: string,
+  files: BundleFile[],
+): Promise<void> {
+  const ctx = await createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
+  try {
+    const resp = await ctx.post(
+      `/api/projects/${projectId}/bundles/${bundleId}/files/import`,
+      {
+        multipart: {
+          file: {
+            name: "bundle.zip",
+            mimeType: "application/zip",
+            buffer: createZip(files),
+          },
+        },
+      },
+    );
+    if (!resp.ok()) {
+      throw new Error(`Upload bundle files failed: ${await resp.text()}`);
+    }
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+export async function getBundleState(
+  projectId: string,
+  bundleId: string,
+): Promise<any> {
+  const ctx = await createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
+  try {
+    const resp = await ctx.get(`/api/projects/${projectId}/bundles/${bundleId}`);
+    if (!resp.ok()) throw new Error(`Get bundle failed: ${await resp.text()}`);
+    return await resp.json();
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+export async function submitBundleAsResearcher(
+  projectId: string,
+  bundleId: string,
+): Promise<void> {
+  const ctx = await createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
+  try {
+    const resp = await ctx.post(
+      `/api/projects/${projectId}/bundles/${bundleId}/submit`,
+    );
+    if (!resp.ok()) throw new Error(`Submit failed: ${await resp.text()}`);
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/**
+ * Ensure an execution exists for the bundle and wait for it to complete.
+ * Approval may already have auto-created one; only create another if not.
+ */
+export async function ensureExecutionCompleted(
+  projectId: string,
+  bundleId: string,
+  timeoutMs = 300_000,
+): Promise<string> {
+  const ctx = await createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
+  try {
+    let requestId: string | null = null;
+    const settle = Date.now() + 20_000;
+    while (Date.now() < settle && !requestId) {
+      const resp = await ctx.get(`/api/projects/${projectId}/execution-requests`);
+      if (resp.ok()) {
+        const list = await resp.json();
+        const match = list.find((r: any) => r.analysis_bundle_id === bundleId);
+        if (match) requestId = match.id;
+      }
+      if (!requestId) await new Promise((r) => setTimeout(r, 2000));
+    }
+
+    if (!requestId) {
+      const created = await ctx.post(
+        `/api/projects/${projectId}/execution-requests`,
+        { data: { analysis_bundle_id: bundleId } },
+      );
+      if (!created.ok()) {
+        throw new Error(`Execution request failed: ${await created.text()}`);
+      }
+      requestId = (await created.json()).id;
+    }
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const resp = await ctx.get(`/api/projects/${projectId}/execution-requests`);
+      if (resp.ok()) {
+        const list = await resp.json();
+        const match = list.find((r: any) => r.id === requestId);
+        if (match?.status === "completed") return requestId as string;
+        if (match?.status === "failed" || match?.status === "cancelled") {
+          throw new Error(
+            `Execution ${match.status}: ${match.log || "no log"}`,
+          );
+        }
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    throw new Error("Execution did not complete within the timeout");
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/** Output filenames for the bundle's completed execution, as a moderator. */
+export async function outputFileNames(
+  projectId: string,
+  bundleId: string,
+  moderatorEmail: string,
+): Promise<string[]> {
+  const ctx = await createApiContext(moderatorEmail, MODERATOR_PASSWORD);
+  try {
+    let requestId: string | null = null;
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline && !requestId) {
+      const resp = await ctx.get(`/api/projects/${projectId}/execution-requests`);
+      if (resp.ok()) {
+        const list = await resp.json();
+        const match = list.find(
+          (r: any) =>
+            r.analysis_bundle_id === bundleId && r.status === "completed",
+        );
+        if (match) requestId = match.id;
+      }
+      if (!requestId) await new Promise((r) => setTimeout(r, 2000));
+    }
+    if (!requestId) throw new Error("No completed execution request found");
+
+    const resp = await ctx.get(
+      `/api/admin/execution-requests/${requestId}/outputs`,
+    );
+    if (!resp.ok()) {
+      throw new Error(`Fetch output set failed: ${await resp.text()}`);
+    }
+    const outputSet = await resp.json();
+    return (outputSet.outputs ?? []).map((o: any) => o.filename);
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/** API context authenticated as the researcher persona. */
+export async function researcherContext(): Promise<APIRequestContext> {
+  return createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
 }

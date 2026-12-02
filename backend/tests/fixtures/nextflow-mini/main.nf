@@ -7,7 +7,7 @@
 nextflow.enable.dsl=2
 
 process alpha {
-    container 'busybox:1.36'
+    container 'ubuntu:24.04'
     publishDir '/output', mode: 'copy'
     output:
         path 'alpha.txt'
@@ -20,7 +20,7 @@ process alpha {
 }
 
 process beta {
-    container 'busybox:1.36'
+    container 'ubuntu:24.04'
     publishDir '/output', mode: 'copy'
     output:
         path 'beta.txt'

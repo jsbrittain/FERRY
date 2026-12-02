@@ -923,6 +923,23 @@ def _get_project_bundle(
     return bundle
 
 
+def _refresh_nextflow_manifest(db: Session, bundle: AnalysisBundle) -> None:
+    """Re-read ferry.yml after a bundle's contents change.
+
+    A Nextflow bundle's manifest may arrive with a zip or with a later upload, so
+    the declared image set is refreshed whenever the contents change, and
+    validated again at submission. A missing manifest is not an error here: the
+    bundle may still be being assembled.
+    """
+    if bundle.interpreter != Interpreter.NEXTFLOW.value:
+        return
+    try:
+        apply_manifest(bundle, get_bundle_store().get_path(bundle.id))
+    except ManifestError:
+        return
+    db.commit()
+
+
 @router.get(
     "/projects/{project_id}/bundles/{bundle_id}/files",
 )
@@ -974,6 +991,7 @@ def post_bundle_files_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
+    _refresh_nextflow_manifest(db, bundle)
     return {"status": "ok"}
 
 
@@ -1009,6 +1027,7 @@ def post_bundle_files_import(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
+    _refresh_nextflow_manifest(db, bundle)
     return {"status": "ok"}
 
 
