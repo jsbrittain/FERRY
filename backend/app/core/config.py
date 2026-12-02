@@ -14,6 +14,15 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
 
+    # Database connection pool. The default SQLAlchemy pool (5 + 10 overflow) is
+    # smaller than the ASGI threadpool that sync endpoints run in, so a page load
+    # issuing a dozen parallel requests could exhaust it and stall every request
+    # for the 30s pool timeout. Sized to comfortably exceed peak concurrency;
+    # Postgres accepts 100 connections by default.
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_timeout: int = 30
+
     secret_key: str
 
     public_url: str = "https://localhost"
