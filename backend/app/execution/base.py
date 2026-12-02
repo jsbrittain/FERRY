@@ -29,4 +29,7 @@ class Executor(ABC):
         env: dict[str, str],
         network_enabled: bool = False,
         cancel_check: Callable[[], bool] | None = None,
+        runtime: str | None = None,
+        user: str | None = None,
+        pids_limit: int | None = None,
     ) -> ExecutionResult: ...

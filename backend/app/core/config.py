@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     execution_mem_limit: str = "4g"
     execution_cpu_limit: float = 2.0
     execution_pids_limit: int = 256
+    # Workflow execution (Nextflow) runs a daemon plus one container per task.
+    # Measured: ~92 baseline PIDs + ~28 per task container.
+    execution_workflow_pids_limit: int = 2048
     max_output_size_mb: int = 1024
 
     email_enabled: bool = False

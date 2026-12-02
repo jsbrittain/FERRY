@@ -14,7 +14,9 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.db.session import SessionLocal
 from app.execution.base import CancelledError
+from app.execution.command import build_command, bundle_params_file, container_env
 from app.execution.docker import DockerExecutor
+from app.execution.profiles import profile_for
 from app.models.analysis_bundle import (
     AnalysisBundle,
     AnalysisBundleBuildStatus,
@@ -546,8 +548,12 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             f"unknown interpreter '{interpreter_str}'",
         )
         return
-    extra = shlex.split(bundle.arguments) if bundle.arguments else []
-    command = [interpreter.executable, f"/analysis/{entrypoint}"] + extra
+    command = build_command(
+        interpreter=interpreter,
+        entrypoint=entrypoint,
+        arguments=bundle.arguments,
+        params_file=bundle_params_file(analysis_dir),
+    )
     output_dir = OUTPUT_ROOT / str(request.id)
     data_mounts = resolve_mounts(bundle, db)
     timeout = get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600)
@@ -573,6 +579,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         mount_remap[settings.resource_manifest_dir] = (
             settings.host_resource_manifest_dir
         )
+    profile = profile_for(env.runtime)
     executor = DockerExecutor(mount_remap=mount_remap)
 
     def cancel_check() -> bool:
@@ -594,8 +601,11 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             mounts=data_mounts,
             output_dir=output_dir,
             timeout=timeout,
-            env={},
+            env=container_env(interpreter),
             network_enabled=False,
+            runtime=profile.runtime,
+            user=profile.user,
+            pids_limit=profile.pids_limit,
             cancel_check=cancel_check,
         )
     except TimeoutError:
@@ -869,8 +879,12 @@ def process_validation(db: Session, request: ValidationRequest) -> None:
         )
         return
 
-    extra = shlex.split(bundle.arguments) if bundle.arguments else []
-    base_command = [interpreter.executable, f"/analysis/{entrypoint}"] + extra
+    base_command = build_command(
+        interpreter=interpreter,
+        entrypoint=entrypoint,
+        arguments=bundle.arguments,
+        params_file=bundle_params_file(analysis_dir),
+    )
 
     if env.validation_setup_command:
         cmd_str = " ".join(shlex.quote(str(c)) for c in base_command)
@@ -908,6 +922,7 @@ def process_validation(db: Session, request: ValidationRequest) -> None:
         mount_remap[settings.resource_manifest_dir] = (
             settings.host_resource_manifest_dir
         )
+    profile = profile_for(env.runtime)
     executor = DockerExecutor(mount_remap=mount_remap)
 
     try:
@@ -920,6 +935,9 @@ def process_validation(db: Session, request: ValidationRequest) -> None:
             timeout=timeout,
             env={"HOME": "/work"},
             network_enabled=True,
+            runtime=profile.runtime,
+            user=profile.user,
+            pids_limit=profile.pids_limit,
         )
     except TimeoutError:
         exec_end = _timestamp()

@@ -48,6 +48,9 @@ class DockerExecutor(Executor):
         env: dict[str, str],
         network_enabled: bool = False,
         cancel_check: Callable[[], bool] | None = None,
+        runtime: str | None = None,
+        user: str | None = None,
+        pids_limit: int | None = None,
     ) -> ExecutionResult:
         try:
             self._client.images.get(image)
@@ -72,12 +75,20 @@ class DockerExecutor(Executor):
         # limits) provide the required security for the current architecture.
         # A future improvement could mount the bundle store as a host volume,
         # enabling read_only=True without breaking bundle injection.
+        #
+        # The workflow execution class overrides `user` and `runtime` (root
+        # inside a user namespace, sysbox-runc) so its inner Docker daemon can
+        # run. See app.execution.profiles.
+        create_kwargs = {}
+        if runtime:
+            create_kwargs["runtime"] = runtime
+
         container = self._client.containers.create(
             image,
             command=command,
             network_disabled=not network_enabled,
             working_dir=WORKDIR,
-            user=NONROOT_USER,
+            user=user or NONROOT_USER,
             volumes=volume_bindings,
             environment=env,
             cap_drop=["ALL"],
@@ -89,12 +100,18 @@ class DockerExecutor(Executor):
             security_opt=["no-new-privileges:true"],
             mem_limit=settings.execution_mem_limit,
             nano_cpus=int(settings.execution_cpu_limit * 1e9),
-            pids_limit=settings.execution_pids_limit,
+            pids_limit=pids_limit or settings.execution_pids_limit,
+            **create_kwargs,
         )
 
-        self._put_directory(container, analysis_dir, ANALYSIS_TARGET)
-
-        container.start()
+        try:
+            self._put_directory(container, analysis_dir, ANALYSIS_TARGET)
+            container.start()
+        except Exception:
+            # A failure between create and start would otherwise leak the
+            # container (seen when the image lacks /analysis).
+            container.remove(force=True)
+            raise
 
         try:
             exit_code = self._poll_container(container, timeout, cancel_check)

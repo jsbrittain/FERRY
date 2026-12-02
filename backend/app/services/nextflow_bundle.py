@@ -1,0 +1,136 @@
+"""Parsing and validation of ``ferry.yml``, the Nextflow bundle manifest.
+
+The manifest is authored by the submitting researcher and is part of the
+approved artefact, so it is validated strictly: everything it declares is
+either resolved to a digest at build time or rejected.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+MANIFEST_FILENAME = "ferry.yml"
+
+# Repository names, tags and digests. Deliberately conservative: this string is
+# passed to `docker pull` inside the build container.
+_IMAGE_REF = re.compile(
+    r"^[a-zA-Z0-9][a-zA-Z0-9._/-]*"  # repository
+    r"(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?"  # optional tag
+    r"(@sha256:[a-f0-9]{64})?$"  # optional digest
+)
+
+
+class ManifestError(ValueError):
+    """Raised when ferry.yml is missing, malformed, or declares something unsafe."""
+
+
+@dataclass
+class NextflowManifest:
+    images: list[str] = field(default_factory=list)
+    source_repo: str | None = None
+    source_commit: str | None = None
+
+    @property
+    def image_tags(self) -> list[str]:
+        """The tags the pipeline will ask its inner daemon for."""
+        return [ref.split("@")[0].rsplit(":", 1)[-1] for ref in self.images]
+
+
+def parse_manifest(text: str, *, origin: str = MANIFEST_FILENAME) -> NextflowManifest:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as e:
+        raise ManifestError(f"{origin}: not valid YAML: {e}") from e
+
+    if not isinstance(data, dict):
+        raise ManifestError(f"{origin}: expected a mapping at the top level")
+
+    raw_images = data.get("images")
+    if not isinstance(raw_images, list) or not raw_images:
+        raise ManifestError(f"{origin}: 'images' must be a non-empty list")
+
+    images: list[str] = []
+    for raw in raw_images:
+        if not isinstance(raw, str):
+            raise ManifestError(f"{origin}: image entries must be strings")
+        ref = raw.strip()
+        if not _IMAGE_REF.match(ref):
+            raise ManifestError(f"{origin}: invalid image reference {ref!r}")
+        if ref not in images:
+            images.append(ref)
+
+    source = data.get("source") or {}
+    if not isinstance(source, dict):
+        raise ManifestError(f"{origin}: 'source' must be a mapping")
+
+    repo = source.get("repo")
+    commit = source.get("commit")
+    if repo is not None and not isinstance(repo, str):
+        raise ManifestError(f"{origin}: 'source.repo' must be a string")
+    if commit is not None and not isinstance(commit, str):
+        raise ManifestError(f"{origin}: 'source.commit' must be a string")
+
+    return NextflowManifest(images=images, source_repo=repo, source_commit=commit)
+
+
+def read_manifest(bundle_path: Path) -> NextflowManifest:
+    path = bundle_path / MANIFEST_FILENAME
+    if not path.is_file():
+        raise ManifestError(
+            f"bundle is missing {MANIFEST_FILENAME}; a Nextflow bundle must declare "
+            f"its container images"
+        )
+    return parse_manifest(path.read_text(), origin=str(path))
+
+
+def declared_containers(bundle_path: Path) -> list[str]:
+    """Container references the pipeline itself asks for, best-effort.
+
+    Used to cross-check the declaration against ``nextflow.config``. This is a
+    text scan, not an evaluation: it exists to catch a stale pin (a declared
+    image the pipeline will never request, or a requested image nobody
+    declared), not to resolve dynamic references.
+    """
+    config = bundle_path / "nextflow.config"
+    if not config.is_file():
+        return []
+
+    refs: list[str] = []
+    text = config.read_text()
+
+    # container = "${params.wf.container}:${params.wf.container_version}"
+    # Resolved first, so the base name inside the params block is not also
+    # reported as if it were a container a task uses.
+    params_base: str | None = None
+    name = re.search(
+        r"container\s*=\s*[\"']\$\{params\.(\w+)\.container\}:"
+        r"\$\{params\.\1\.container_version\}[\"']",
+        text,
+    )
+    if name:
+        param = name.group(1)
+        base = re.search(
+            rf"{param}\s*\{{[^}}]*?container\s*=\s*[\"']([^\"'$]+)[\"']",
+            text,
+            re.DOTALL,
+        )
+        version = re.search(
+            rf"{param}\s*\{{[^}}]*?container_version\s*=\s*[\"']([^\"']+)[\"']",
+            text,
+            re.DOTALL,
+        )
+        if base and version:
+            params_base = base.group(1).strip()
+            refs.append(f"{params_base}:{version.group(1).strip()}")
+
+    # container = "repo/name:tag"
+    for match in re.finditer(r"container\s*=\s*[\"']([^\"'$]+)[\"']", text):
+        value = match.group(1).strip()
+        if value and value != params_base and value not in refs:
+            refs.append(value)
+
+    return refs

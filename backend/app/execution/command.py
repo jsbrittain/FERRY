@@ -1,0 +1,65 @@
+"""Command construction for an analysis bundle entrypoint.
+
+FERRY runs one command inside the execution container. Most interpreters are
+"executable + path + args"; Nextflow is a subcommand plus an optional params
+file, so the shape is centralised here rather than duplicated at the call sites.
+"""
+
+from __future__ import annotations
+
+import shlex
+from pathlib import Path
+
+from app.schemas.analysis_bundle import Interpreter
+
+ANALYSIS_ROOT = "/analysis"
+
+# Conventional location of a Nextflow params file inside a bundle.
+NEXTFLOW_PARAMS_RELPATH = "params/ferry.yml"
+
+
+def bundle_params_file(analysis_dir: Path) -> str | None:
+    """Container path of a Nextflow params file, if the bundle provides one.
+
+    ``analysis_dir`` is the bundle's location on the worker (before it is
+    injected into the container); the returned path is the in-container path.
+    """
+    if (analysis_dir / NEXTFLOW_PARAMS_RELPATH).is_file():
+        return f"{ANALYSIS_ROOT}/{NEXTFLOW_PARAMS_RELPATH}"
+    return None
+
+
+def container_env(interpreter: Interpreter) -> dict[str, str]:
+    """Environment for the execution container.
+
+    Nextflow needs a writable HOME (it writes session and history files there);
+    the runtime image supplies NXF_HOME, NXF_OFFLINE and NXF_ANSI_LOG.
+    """
+    if interpreter is Interpreter.NEXTFLOW:
+        return {"HOME": "/work"}
+    return {}
+
+
+def build_command(
+    *,
+    interpreter: Interpreter,
+    entrypoint: str,
+    arguments: str | None = None,
+    params_file: str | None = None,
+) -> list[str]:
+    """Return the argv FERRY should run for this bundle.
+
+    ``params_file`` is a path inside the execution container. It is only used
+    by the Nextflow interpreter, where bundle parameters are supplied through a
+    Nextflow params file rather than as command-line flags.
+    """
+    extra = shlex.split(arguments) if arguments else []
+    target = f"{ANALYSIS_ROOT}/{entrypoint}" if entrypoint else ANALYSIS_ROOT
+
+    if interpreter is Interpreter.NEXTFLOW:
+        command = ["nextflow", "run", target]
+        if params_file:
+            command += ["-params-file", params_file]
+        return command + extra
+
+    return [interpreter.executable, target, *extra]
