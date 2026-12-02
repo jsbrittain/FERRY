@@ -50,11 +50,13 @@ services:
     image: ollama/ollama:latest
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      # The ollama image is distroless and ships no curl.  Query the running
+      # server through the ollama CLI, which contacts /api/tags itself.
+      test: ["CMD", "ollama", "list"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 10s
+      start_period: 30s
     logging:
       options:
         max-size: "10m"
@@ -176,7 +178,9 @@ services:
     depends_on:
       - backend
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
+      # Next.js binds to $HOSTNAME, not to localhost, so probe the address
+      # the server actually listens on.
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://$$HOSTNAME:3000/"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -197,7 +201,10 @@ services:
       - "80:80"
       - "443:443"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:80/"]
+      # The reverse proxy terminates TLS with the installation's certificate,
+      # which is self-signed in development, so certificate verification is
+      # disabled for the local liveness probe.
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --no-check-certificate --spider https://127.0.0.1/"]
       interval: 30s
       timeout: 10s
       retries: 3

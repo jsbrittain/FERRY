@@ -99,6 +99,9 @@ Logs are written to stderr in a structured format with UTC timestamps. Module lo
 |----------|---------|-------------|
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | URL of the Ollama API endpoint |
 | `OLLAMA_MODEL` | `llama3.2` | AI model to use for analysis summaries |
+| `OLLAMA_TIMEOUT_SECONDS` | `120` | Wall-clock limit for a single review request |
+| `OLLAMA_NUM_THREADS` | `4` | CPU threads sent to Ollama for each request |
+| `OLLAMA_KEEP_ALIVE` | `5m` | How long the model stays loaded between reviews |
 
 AI-assisted review is controlled through the admin settings page (Admin → Settings → Enable AI-assisted bundle review), not by an environment variable.
 
