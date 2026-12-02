@@ -89,7 +89,27 @@ PUBLIC_URL_HOST="${PUBLIC_URL_HOST%%:*}"
 echo "Public URL: $PUBLIC_URL (hostname: $PUBLIC_URL_HOST)"
 
 ###############################################################################
-# 5. Build Docker images
+# 5. Provision the workflow execution runtime
+#     Sysbox gives a job container its own Docker daemon, which is how the
+#     Nextflow execution class spawns task containers without a host socket or
+#     privileged mode. It may restart Docker, so it runs before services start.
+###############################################################################
+run_sysbox_setup() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$SCRIPT_DIR/setup-sysbox.sh"
+    elif sudo -n true 2>/dev/null; then
+        sudo -n "$SCRIPT_DIR/setup-sysbox.sh"
+    else
+        echo "  [WARN] Sysbox is not installed and sudo is not available non-interactively." >&2
+        echo "         The Nextflow execution class will not run until it is installed:" >&2
+        echo "           sudo ./scripts/setup-sysbox.sh" >&2
+    fi
+}
+echo "Provisioning the workflow execution runtime..."
+run_sysbox_setup
+
+###############################################################################
+# 6. Build Docker images
 ###############################################################################
 echo "Building application images..."
 docker compose --env-file ./.env --env-file ./.ferry-compose.env build
@@ -102,12 +122,12 @@ for dir in "$REPO_ROOT"/execution-environments/*/; do
 done
 
 ###############################################################################
-# 6. Provision application storage
+# 7. Provision application storage
 ###############################################################################
 mkdir -p /var/lib/ferry/bundles /var/lib/ferry/outputs /var/lib/ferry/releases
 
 ###############################################################################
-# 7. Generate TLS certificates if not present
+# 8. Generate TLS certificates if not present
 #     If mkcert has already generated trusted certificates (via make certs or
 #     setup-certs.sh), they are reused.  Otherwise, self-signed certificates
 #     are generated for CI and environments without mkcert.
@@ -123,13 +143,13 @@ if [ ! -f "certs/${PUBLIC_URL_HOST}.pem" ]; then
 fi
 
 ###############################################################################
-# 8. Start services
+# 9. Start services
 ###############################################################################
 echo "Starting services..."
 docker compose --env-file ./.env --env-file ./.ferry-compose.env up -d
 
 ###############################################################################
-# 9. Wait for PostgreSQL
+# 10. Wait for PostgreSQL
 ###############################################################################
 echo "Waiting for PostgreSQL..."
 until docker compose exec -T postgres pg_isready -U ferry 2>/dev/null; do
@@ -138,7 +158,7 @@ done
 echo "PostgreSQL is ready."
 
 ###############################################################################
-# 10. Wait for backend API to be ready
+# 11. Wait for backend API to be ready
 ###############################################################################
 echo "Waiting for backend API..."
 until docker compose exec -T backend python3 -c "
@@ -154,7 +174,7 @@ done
 echo "Backend API is ready."
 
 ###############################################################################
-# 11. Health check
+# 12. Health check
 ###############################################################################
 echo "Running health checks..."
 ./scripts/healthcheck.sh

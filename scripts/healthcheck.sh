@@ -17,6 +17,17 @@ else
   ERRORS=$((ERRORS + 1))
 fi
 
+# Check the workflow execution runtime (Sysbox), used by the Nextflow class.
+# Reported as a warning rather than a failure: the rest of the platform works
+# without it, and installations that have not provisioned it yet can still be
+# healthy. bootstrap.sh provisions it.
+if docker info 2>/dev/null | grep -q "sysbox-runc"; then
+  echo "  [PASS] Sysbox runtime (workflow execution)"
+else
+  echo "  [WARN] Sysbox runtime not registered — the Nextflow execution class cannot run"
+  echo "         Install with: sudo ./scripts/setup-sysbox.sh"
+fi
+
 # Check compose file exists
 if [ -f "$COMPOSE_FILE" ]; then
   echo "  [PASS] docker-compose.yml found"

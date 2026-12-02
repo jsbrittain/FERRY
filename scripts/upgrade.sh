@@ -63,6 +63,20 @@ git fetch origin
 git checkout main
 git pull origin main
 
+# Ensure the workflow execution runtime is present (and current)
+echo "Checking the workflow execution runtime..."
+if ! docker info 2>/dev/null | grep -q "sysbox-runc"; then
+  if [ "$(id -u)" -eq 0 ]; then
+    ./scripts/setup-sysbox.sh
+  elif sudo -n true 2>/dev/null; then
+    sudo -n ./scripts/setup-sysbox.sh
+  else
+    echo "  [WARN] Sysbox is not registered with Docker; the Nextflow execution" >&2
+    echo "         class will not run. Install it with:" >&2
+    echo "           sudo ./scripts/setup-sysbox.sh" >&2
+  fi
+fi
+
 # Rebuild application images
 echo "Rebuilding application images..."
 docker compose -f "$COMPOSE_FILE" build
