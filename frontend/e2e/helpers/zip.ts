@@ -17,11 +17,26 @@ function crc32(data: Buffer): number {
 }
 
 export function createZip(files: ZipEntry[]): Buffer {
+  // Real archivers (zip -r, Finder's Compress) write an entry for every
+  // directory as well as each file. Emitting them keeps these archives shaped
+  // like the ones users actually upload, so directory handling is exercised.
+  const directories = new Set<string>();
+  for (const f of files) {
+    const parts = f.name.split("/");
+    for (let i = 1; i < parts.length; i++) {
+      directories.add(parts.slice(0, i).join("/") + "/");
+    }
+  }
+  const entries: ZipEntry[] = [
+    ...[...directories].sort().map((name) => ({ name, content: "" })),
+    ...files,
+  ];
+
   const fileChunks: Buffer[] = [];
   const centralChunks: Buffer[] = [];
   let offset = 0;
 
-  for (const f of files) {
+  for (const f of entries) {
     const name = Buffer.from(f.name, "utf-8");
     const data = Buffer.from(f.content, "utf-8");
     const crc = crc32(data);
@@ -73,8 +88,8 @@ export function createZip(files: ZipEntry[]): Buffer {
   eocd.writeUInt32LE(0x06054b50, 0);
   eocd.writeUInt16LE(0, 4);
   eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(files.length, 8);
-  eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
   eocd.writeUInt32LE(centralBuf.length, 12);
   eocd.writeUInt32LE(offset, 16);
   eocd.writeUInt16LE(0, 20);
