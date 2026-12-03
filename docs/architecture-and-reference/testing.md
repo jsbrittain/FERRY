@@ -140,9 +140,9 @@ Institutional workflow (project provisioning, bundle creation, submission, appro
 
 - `frontend/e2e/custom-build-workflow.spec.ts` — validates the Custom Build strategy end-to-end
 
-The Nextflow acceptance test (`nextflow-25.10.spec.ts`) is excluded by name on the
-CI command line because GitHub runners cannot initialise `sysbox-fs`; it runs in
-every environment that can.
+The Nextflow acceptance tests (`nextflow-25.10.spec.ts`) are excluded by name on
+the CI command line because GitHub runners cannot initialise `sysbox-fs`; they
+run in every environment that can.
 
 ## Quick Reference
 
