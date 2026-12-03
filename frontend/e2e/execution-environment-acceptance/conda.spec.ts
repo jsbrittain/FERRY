@@ -2,7 +2,7 @@
 //
 // Verifies the published conda execution environment honours its execution
 // contract:
-//   - validation installs declared conda dependencies
+//   - the build installs declared conda dependencies
 //   - build produces a runnable execution image
 //   - governed execution succeeds with a non-Python entrypoint
 //   - expected outputs are produced
@@ -43,7 +43,7 @@ test("Conda execution environment acceptance", async ({ page }) => {
     "shell",
   );
 
-  // === VALIDATION (UI: upload, trigger, wait) ===
+  // === UPLOAD (UI) ===
   await login(page, RESEARCHER_EMAIL, "researcher");
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText(project.name).click();

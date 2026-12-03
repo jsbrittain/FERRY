@@ -2,7 +2,7 @@
 //
 // Verifies the published python-3.14 execution environment honours its
 // execution contract:
-//   - validation installs declared pip dependencies
+//   - the build installs declared pip dependencies
 //   - build produces a runnable execution image
 //   - governed execution succeeds (network disabled)
 //   - expected outputs are produced
@@ -48,7 +48,7 @@ print(f"requests {v}")
     "python",
   );
 
-  // === VALIDATION (UI: upload, trigger, wait) ===
+  // === UPLOAD (UI) ===
   await login(page, RESEARCHER_EMAIL, "researcher");
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText(project.name).click();

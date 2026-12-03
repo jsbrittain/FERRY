@@ -110,8 +110,8 @@ The capability vocabulary includes 21 capabilities defined in
 `bundle.create`, `bundle.submit`, `bundle.review`, `execution.run`,
 `execution.read`, `execution.cancel`, `output.review`, `output.release`,
 `environment.manage`, `data.manage`, `user.manage`, `user.read`,
-`terms.manage`, `settings.manage`, `audit.read`, `validation.run`,
-`build.customize`, `governance.self_regulate`
+`terms.manage`, `settings.manage`, `audit.read`, `build.customize`,
+`governance.self_regulate`
 
 ---
 

@@ -4,13 +4,13 @@ Task-oriented documentation for researchers using FERRY.
 
 ## Who is a Researcher?
 
-A researcher creates projects, builds analysis bundles, runs validation, submits analyses for review, and downloads released results. Researchers do not approve bundles, release outputs, or manage the platform.
+A researcher creates projects, builds analysis bundles, submits analyses for review, and downloads released results. Researchers do not approve bundles, release outputs, or manage the platform.
 
 ## Capabilities
 
 - **Projects**: create projects, view project details, browse project members
 - **Analysis Bundles**: create, edit, upload files, configure execution environments
-- **Validation**: run advisory operational checks against representative data
+- **Submission checks**: submitting builds the environment and runs static checks
 - **Submission**: submit bundles for institutional review
 - **Execution**: request execution of approved bundles
 - **Outputs**: download released output packages
@@ -70,33 +70,11 @@ The bundle is created in **DRAFT** status. You can edit it freely.
 2. Select the data resources your analysis needs from those attached to the project.
 3. Your analysis will access them at `/data/{alias}`. For example, a resource with alias `demo-surveillance` is available at `/data/demo-surveillance/demo.csv`. The alias is displayed in the resource catalogue when you select it.
 
-The same path works in both validation (representative data) and governed execution (production data) — your code does not need to change between environments. The path also works locally during development if you use the execution environment's base image.
+The same path is used in governed execution, and it works locally during development if you use the execution environment's base image. Representative datasets are published for you to develop against locally — the platform never runs them for you.
 
 ### Saving your work
 
-The bundle workspace saves pending changes automatically before submitting or validating. You can also save explicitly at any point.
-
-## Validation
-
-**Validation** is an advisory operational check. It runs your bundle against representative datasets (structurally identical to the governed data but containing no sensitive information) to verify that the code executes successfully.
-
-### Running validation
-
-1. Inside the bundle workspace, click **Run Validation**.
-2. The worker picks up the request, builds an execution image, launches a container, and runs your analysis against representative data.
-3. Results appear in the bundle workspace: execution logs, output files, and a pass/fail indicator.
-
-### Interpreting results
-
-- **Validated** — The bundle executed successfully against representative data. This does not guarantee scientific correctness, only that the code runs.
-- **Bundle has changed since validation** — The bundle was modified after the last validation. Run validation again to confirm it still works.
-- **No validation run** — The bundle has not been validated. Validation is optional.
-
-### Important
-
-- Validation is **advisory**. You can submit for review without validating.
-- Validation runs against **representative datasets only** — governed data is never accessed during validation.
-- A successful validation means your analysis code is likely to work in production, but the execution environment and resource mounts may differ slightly.
+The bundle workspace saves pending changes automatically before submitting. You can also save explicitly at any point.
 
 ## Submission
 
@@ -111,10 +89,31 @@ When you are ready for institutional review, **submit** your bundle.
 After submission:
 - The bundle transitions from **DRAFT** to **SUBMITTED** status.
 - No further edits are permitted. The bundle is an immutable artefact.
-- The build process begins automatically (image construction).
+- FERRY builds the execution environment and then runs static checks, automatically.
 - Project members with `bundle.review` capability receive an email notification.
 
 You cannot edit a submitted bundle. To make changes, create a new bundle version.
+
+### Submission checks
+
+Submitting builds your execution environment and then runs a **static check**. The
+check does not run your analysis — it establishes that the bundle assembles:
+
+- **Python** — the entry point compiles.
+- **R** — the entry point parses.
+- **Shell** — the script passes `bash -n`.
+- **Nextflow** — the workflow parses (`nextflow inspect`), and every container image
+  the pipeline resolves is declared in `ferry.yml`.
+
+A reviewer cannot approve the bundle until the build is ready and the checks have
+passed. The review queue shows *Awaiting build* or *Awaiting checks* until then.
+
+If the build or the check fails, the bundle returns to **DRAFT** with the reason
+attached and an email explaining what happened. This is not a rejection — nothing
+was reviewed. Fix the problem and submit again.
+
+Representative datasets are not used by the platform. They are published for you to
+download and develop against locally.
 
 ## Execution
 
