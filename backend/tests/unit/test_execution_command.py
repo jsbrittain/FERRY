@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from app.execution.command import (
+    build_check_command,
     build_command,
     bundle_params_file,
     container_env,
@@ -109,3 +110,34 @@ class TestProfiles:
     def test_container_env_only_sets_home_for_nextflow(self):
         assert container_env(Interpreter.NEXTFLOW) == {"HOME": "/work"}
         assert container_env(Interpreter.PYTHON) == {}
+
+
+class TestBuildCheckCommand:
+    def test_python_compiles_without_writing_bytecode(self):
+        command = build_check_command(
+            interpreter=Interpreter.PYTHON, entrypoint="run.py"
+        )
+        assert command[:2] == ["python", "-c"]
+        assert "compile(" in command[2]
+        assert "/analysis/run.py" in command[2]
+
+    def test_shell_uses_syntax_check(self):
+        command = build_check_command(
+            interpreter=Interpreter.SHELL, entrypoint="run.sh"
+        )
+        assert command == ["bash", "-n", "/analysis/run.sh"]
+
+    def test_r_parses_the_file(self):
+        command = build_check_command(interpreter=Interpreter.R, entrypoint="run.R")
+        assert command[0] == "Rscript"
+        assert "parse(" in command[2]
+
+    def test_nextflow_inspects_with_params(self):
+        command = build_check_command(
+            interpreter=Interpreter.NEXTFLOW,
+            entrypoint="main.nf",
+            params_file="/analysis/params/ferry.yml",
+        )
+        assert command[:3] == ["nextflow", "inspect", "/analysis/main.nf"]
+        assert "-format" in command
+        assert "-params-file" in command

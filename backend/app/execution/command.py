@@ -40,6 +40,35 @@ def container_env(interpreter: Interpreter) -> dict[str, str]:
     return {}
 
 
+def build_check_command(
+    *,
+    interpreter: Interpreter,
+    entrypoint: str,
+    params_file: str | None = None,
+) -> list[str]:
+    """Static check for an assembled bundle.
+
+    These checks must not execute the analysis: they establish that the bundle
+    is well formed, not that it produces results.
+    """
+    target = f"{ANALYSIS_ROOT}/{entrypoint}" if entrypoint else ANALYSIS_ROOT
+
+    if interpreter is Interpreter.NEXTFLOW:
+        command = ["nextflow", "inspect", target, "-format", "json"]
+        if params_file:
+            command += ["-params-file", params_file]
+        return command
+    if interpreter is Interpreter.PYTHON:
+        # compile() rather than py_compile: the bundle is read-only to the
+        # container user, so no __pycache__ can be written next to the source.
+        return ["python", "-c", f"compile(open({target!r}).read(), {target!r}, 'exec')"]
+    if interpreter is Interpreter.SHELL:
+        return ["bash", "-n", target]
+    if interpreter is Interpreter.R:
+        return ["Rscript", "-e", f"parse(file='{target}')"]
+    raise ValueError(f"No static check defined for interpreter: {interpreter.value}")
+
+
 def build_command(
     *,
     interpreter: Interpreter,

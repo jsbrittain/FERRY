@@ -17,7 +17,6 @@ _ROLE_CAPABILITY_MAP: dict[UserRole, set[str]] = {
         Capability.BUNDLE_CREATE,
         Capability.BUNDLE_SUBMIT,
         Capability.EXECUTION_RUN,
-        Capability.VALIDATION_RUN,
     },
     UserRole.MODERATOR: {
         Capability.BUNDLE_REVIEW,

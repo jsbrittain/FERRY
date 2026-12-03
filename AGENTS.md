@@ -20,8 +20,7 @@ backend/         FastAPI: identity model (User, Role, Capability,
                  dataset terms enforcement (resource attach, bundle submit),
                  audit event model (AuditEvent, AuditEventType), audit service,
                  audit query API,
-                 ValidationRequest model, validation API, execution fingerprint,
-                 representative dataset mounting
+                 build-on-submit with static checks and return-to-draft
 frontend/        Next.js + React + TypeScript: login, projects, admin pages,
                  user management UI, project members UI, audit log tab,
                  per-project and per-resource audit views,
@@ -30,9 +29,8 @@ frontend/        Next.js + React + TypeScript: login, projects, admin pages,
                  platform terms interstitial (/terms), terms admin page,
                  dataset terms dialog during resource attach and bundle submit,
                  Bundle Workspace (bundle detail page with file management,
-                 environment selection, resource declaration, validation run,
-                 build status indicator),
-                 validation result display, bundle consistency indicators,
+                 environment selection, resource declaration, build and check
+                 status, bundle consistency indicators),
                  persona-based UI (header shows institutional role)
 execution-environments/      Execution Environment artefacts (base images, manifests,
                               execution contracts, acceptance test suites)
@@ -66,10 +64,9 @@ frontend/e2e/
                      3 execution environment acceptance tests
                      (python-3.13, python-3.14, conda)
   helpers/           Shared auth, network, and environment helpers
-tests/           Unit (375), integration (identity validation, user management,
-                 project membership, audit, terms governance, validation),
-                 smoke,
-                 e2e (canonical workflow, custom build workflow, validation workflow)
+tests/           Unit (465), integration (identity, user management, project
+                 membership, audit, terms governance), smoke,
+                 e2e (canonical workflow, custom build workflow, checks)
 docs/            Architecture (current state), security, API, vision, AI assistance,
                  testing
 ```
@@ -322,7 +319,6 @@ Capability vocabulary (defined in `app.models.capability.Capability` enum):
 | `terms.manage` | Publish and manage terms of service |
 | `settings.manage` | View and update platform settings |
 | `audit.read` | Query the audit ledger |
-| `validation.run` | Run validation against representative datasets |
 | `build.customize` | Use Custom Build strategy for analysis bundles |
 | `governance.self_regulate` | Bypass self-moderation prevention |
 
@@ -469,12 +465,11 @@ Terms events record the publication of institutional governance documents and th
 - `platform_terms.accepted`
 - `dataset_terms.accepted`
 
-#### Validation
+#### Bundle Returned
 
-Validation events record the outcome of operational verification runs against representative datasets. These are operational events only — validation does not participate in governance workflows.
+A submission that cannot enter review is returned to the researcher. This is not a rejection: rejection is a moderator's decision about a reviewed analysis; a return is a mechanical outcome of building and checking the artefact.
 
-- `validation.completed`
-- `validation.failed`
+- `bundle.returned` (metadata: `reason` = `build_failed` | `check_failed`, plus `detail`)
 
 ### Policy layer
 
@@ -673,7 +668,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 
 | Persona | Role | Responsibilities |
 |---------|------|------------------|
-| **Researcher** | `researcher` | Create projects, create analysis bundles, run validation, submit for review, request execution |
+| **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
 | **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
@@ -718,13 +713,24 @@ This pattern (a capability that is not part of the standard role template) estab
 
 The platform supports three distinct execution workflows, each with different governance requirements:
 
-#### 1. Validation Workflow
+#### 1. Checks (part of submission)
 
-Researchers run advisory operational checks against representative datasets. No governance is involved — outputs are transient and researcher-visible only.
+There is no separate validation step. Submitting a bundle builds its execution
+environment and then runs a **static check** — it does not execute the analysis.
+The check establishes that the bundle assembles: the entrypoint compiles or the
+workflow parses, dependencies installed, and (for workflows) the containers the
+pipeline resolves match the declared image set.
 
 ```
-DRAFT bundle → Run Validation → Results displayed → (optional) Modify → Re-validate
+DRAFT → submit → build → static check → SUBMITTED (awaiting review)
+                     │
+                     └─ failure → returned to DRAFT with the reason, an email,
+                                  and a bundle.returned audit event
 ```
+
+Approval is only possible once the build is ready and the check has passed.
+Representative datasets are not used by the platform; they are published for
+researchers to download and develop against locally.
 
 #### 2. Build Workflow
 
@@ -887,9 +893,8 @@ createdb ferry_test
 **CI** (from repo root, requires Docker):
 - `make ci` — bootstrap full stack (build, start, seed)
 - `make ci-clean` — tear down all Docker resources and remove `.env`
-- `make playwright` — run canonical workflow e2e test (must be run after `make ci`)
-- `make playwright CMD=e2e/custom-build-workflow.spec.ts` — run custom build workflow e2e test
-- `make playwright CMD=e2e/validation-workflow.spec.ts` — run validation workflow e2e test
+- `make playwright` — run the acceptance suite (after `make ci`)
+- `cd frontend && npx playwright test <spec>` — run a single spec
 
 **Shared bootstrap** (from repo root, requires Docker):
 - `make install` — canonical first-run installation (defaults to Multipass VM).
@@ -940,7 +945,7 @@ Each persona test validates that a specific institutional role can complete its 
 - **Administrator**: create users, publish terms, view audit log
 - **Maintainer**: manage environments, create projects with custom builds, release outputs
 - **Moderator**: review and approve/reject bundles and output sets
-- **Researcher**: create projects, create bundles, run validation, submit for review
+- **Researcher**: create projects, create bundles, submit for review
 
 ```bash
 make playwright CMD=e2e/acceptance/researcher.spec.ts
@@ -1002,7 +1007,7 @@ The worker (`worker/worker/main.py`) runs as a single-threaded infinite polling 
 - **Outer catch-all**: Any unexpected exception during polling is logged with a full traceback; the loop continues.
 - **Graceful shutdown**: `SIGTERM` and `SIGINT` are handled. The current iteration completes (including any in-flight build or execution), then the loop exits. In-flight containers are left for Docker to manage.
 
-The worker polls `ValidationRequest` (PENDING) first, then `BuildRequest` (PENDING), then `ExecutionRequest` (PENDING), within each poll cycle.
+The worker polls `BuildRequest` (PENDING), then approved bundles ready for auto-execution, then `ExecutionRequest` (PENDING), within each poll cycle. The static check runs inside the build step, after a successful build.
 
 ### Future refactoring — Authentication flow
 

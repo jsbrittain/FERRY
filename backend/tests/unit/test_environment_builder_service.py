@@ -59,7 +59,7 @@ class TestResolveBuilderForBundle:
 
 class TestEnsureBuildRequest:
     @patch("app.services.environment_builder_service.get_bundle_store")
-    def test_cache_hit_returns_none(self, mock_get_store):
+    def test_cache_hit_still_enqueues_build(self, mock_get_store):
         mock_store = MagicMock()
 
         import tempfile
@@ -80,7 +80,9 @@ class TestEnsureBuildRequest:
         with patch.object(bundle.execution_environment, "runtime", "python-3.13"):
             result = ensure_build_request(db, bundle)
 
-        assert result is None
+        # A cached image still needs the static check, so the request is created
+        # and the worker decides between a cached build and a full one.
+        assert result is not None
 
     @patch("app.services.environment_builder_service.get_bundle_store")
     def test_cache_miss_creates_build_request(self, mock_get_store):

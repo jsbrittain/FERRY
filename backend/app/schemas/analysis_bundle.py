@@ -84,6 +84,8 @@ class AnalysisBundleRead(BaseModel):
     )
     build_error: str = ""
     build_log: str = ""
+    check_status: str = "not_checked"
+    check_log: str = ""
     resource_identifiers: list[str] = []
     outputs: list[str] = []
     parameters: dict = {}

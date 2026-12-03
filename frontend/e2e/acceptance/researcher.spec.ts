@@ -63,15 +63,6 @@ test("Researcher Acceptance", async ({ page }) => {
   await page.getByLabel("Interpreter").selectOption("Python");
   await page.getByText(`(${RESOURCE_IDENTIFIER})`).click();
 
-  await page.getByRole("button", { name: "Run Validation" }).click();
-  await expect(
-    page.locator(".card").filter({ hasText: "Validation Run" }).getByText(/completed/),
-  ).toBeVisible({ timeout: 180_000 });
-
-  await page.getByRole("button", { name: "View Log" }).click();
-  await expect(page.getByText("VALIDATION COMPLETED")).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText("50 rows")).toBeVisible();
-
   await page.getByRole("button", { name: "Save and Close" }).click();
   await page.waitForURL(/\/projects\/[^/]+\/analysis$/);
   await page.getByText(analysisName).click();

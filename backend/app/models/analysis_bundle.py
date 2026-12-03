@@ -35,6 +35,15 @@ class AnalysisBundleBuildStatus(str, enum.Enum):
     ENVIRONMENT_BUILD_FAILED = "environment_build_failed"
 
 
+class BundleCheckStatus(str, enum.Enum):
+    """Result of the static check run after a successful build."""
+
+    NOT_CHECKED = "not_checked"
+    PENDING = "pending"
+    PASSED = "passed"
+    FAILED = "failed"
+
+
 class BuildStrategy(str, enum.Enum):
     INSTITUTIONAL = "institutional"
     CUSTOM = "custom"
@@ -103,6 +112,18 @@ class AnalysisBundle(Base):
         default=AnalysisBundleBuildStatus.ENVIRONMENT_NOT_BUILT,
     )
     build_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Static check outcome. The full output is in the BuildRequest log; this is
+    # what the review queue reads.
+    check_status: Mapped[BundleCheckStatus] = mapped_column(
+        Enum(
+            BundleCheckStatus,
+            name="bundle_check_status",
+            values_callable=enum_values,
+        ),
+        nullable=False,
+        default=BundleCheckStatus.NOT_CHECKED,
+    )
+    check_log: Mapped[str] = mapped_column(Text, nullable=False, default="")
     execution_image_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("execution_images.id"), nullable=True
     )

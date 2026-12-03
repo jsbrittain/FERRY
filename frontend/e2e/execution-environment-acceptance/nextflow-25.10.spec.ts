@@ -76,21 +76,19 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
   // With exactly one candidate it is selected automatically.
   await expect(page.locator("#edit-entrypoint")).toHaveValue("main.nf");
 
-  // === SUBMIT (researcher) & APPROVE (moderator) ===
+  // === SUBMIT (researcher) ===
+  // Submitting builds the image set and runs the static checks.
   await submitBundleAsResearcher(project.id, bundleId);
-  await approveBundle(bundleId, project.moderatorEmail);
 
-  // === BUILD ===
-  // The build pulls the declared image inside a Sysbox container and commits
-  // the result. A failure here is a failure: the installation advertises this
-  // execution class, and the builder reports SYSBOX_RUNTIME_UNAVAILABLE with
-  // install instructions if the runtime is missing.
   const api = await researcherContext();
   try {
     await pollBuild(project.id, bundleId, api);
   } finally {
     await api.dispose();
   }
+
+  // === APPROVE (moderator) ===
+  await approveBundle(bundleId, project.moderatorEmail);
 
   // === EXECUTION ===
   await ensureExecutionCompleted(project.id, bundleId);

@@ -7,7 +7,6 @@ from sqlalchemy.orm import Session
 from app.builders.registry import registry
 from app.models.analysis_bundle import (
     AnalysisBundle,
-    AnalysisBundleBuildStatus,
     BuildStrategy,
 )
 from app.models.build_request import BuildRequest, BuildRequestStatus
@@ -75,13 +74,8 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
                 f"{dependency_hash}:{identity}".encode("utf-8")
             ).hexdigest()
 
-    cached = get_cached_image(db, bundle.execution_environment_id, dependency_hash)
-    if cached is not None:
-        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
-        bundle.execution_image_id = cached.id
-        db.commit()
-        return None
-
+    # Always enqueue: even with a cached image the static check has to run, so
+    # the worker decides between a cached build and a full one.
     build_request = BuildRequest(
         execution_environment_id=bundle.execution_environment_id,
         analysis_bundle_id=bundle.id,

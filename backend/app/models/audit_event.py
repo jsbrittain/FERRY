@@ -54,8 +54,7 @@ class AuditEventType(str, enum.Enum):
 
     SETTING_CHANGED = "settings.changed"
 
-    VALIDATION_COMPLETED = "validation.completed"
-    VALIDATION_FAILED = "validation.failed"
+    BUNDLE_RETURNED = "bundle.returned"
 
 
 class AuditEvent(Base):

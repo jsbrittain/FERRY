@@ -12,6 +12,7 @@ from app.models.project_membership import ProjectMembership
 from app.models.user import User
 from app.services.email_service import send_email
 from app.services.email_templates import (
+    render_bundle_returned,
     render_bundle_submitted,
     render_output_released,
 )
@@ -106,3 +107,34 @@ def trigger_output_released_notifications(
             subject,
             body,
         )
+
+
+def notify_bundle_returned(
+    db: Session,
+    bundle: AnalysisBundle,
+    *,
+    reason: str,
+    detail: str,
+) -> None:
+    """Tell the researcher a submission could not enter review.
+
+    Sent from the worker, so there is no BackgroundTasks to defer to; the call
+    is quick and failures are the caller's to log.
+    """
+    creator = bundle.created_by
+    if creator is None:
+        return
+
+    project_name = bundle.project.name if bundle.project else ""
+    bundle_url = (
+        f"{settings.public_url}/projects/{bundle.project_id}/analysis/{bundle.id}"
+    )
+    label = "build failed" if reason == "build_failed" else "checks failed"
+    subject, body = render_bundle_returned(
+        project_name=project_name,
+        bundle_name=bundle.name,
+        reason=label,
+        detail=detail[-2000:],
+        bundle_url=bundle_url,
+    )
+    send_email(creator.email, subject, body)

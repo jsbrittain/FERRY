@@ -105,6 +105,10 @@ class TestAdminBundlesAPI:
         assert data[0]["entrypoint"] == "run.py"
         assert data[0]["resource_identifiers"] == ["test-resource"]
         assert data[0]["outputs"] == ["summary.csv"]
+        # The review queue decides whether a bundle is approvable from these, so
+        # they must be present in the list response, not only in the detail one.
+        assert data[0]["check_status"] == "not_checked"
+        assert "check_log" in data[0]
 
     def test_get_bundle_by_id(
         self, client, admin_user, project, resource, execution_environment

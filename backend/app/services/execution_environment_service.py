@@ -64,7 +64,6 @@ def upsert_environment(db: Session, entry: dict) -> ExecutionEnvironment:
         existing.image_reference = entry.get("image_reference", "")
         existing.runtime_digest = entry.get("runtime_digest", "")
         existing.definition_path = entry.get("definition_path")
-        existing.validation_setup_command = entry.get("validation_setup_command")
         return existing
 
     env = ExecutionEnvironment(
@@ -76,7 +75,6 @@ def upsert_environment(db: Session, entry: dict) -> ExecutionEnvironment:
         image_reference=entry.get("image_reference", ""),
         runtime_digest=entry.get("runtime_digest", ""),
         definition_path=entry.get("definition_path"),
-        validation_setup_command=entry.get("validation_setup_command"),
     )
     db.add(env)
     return env

@@ -7,8 +7,3 @@ status: active
 # the Dockerfile in this directory. In production, build and publish to a
 # registry chosen by the institution.
 image_reference: "ferry/python-3.14:latest"
-validation:
-  setup_command: >
-    if [ -f /analysis/requirements.txt ]; then
-      pip install --no-cache-dir -r /analysis/requirements.txt;
-    fi

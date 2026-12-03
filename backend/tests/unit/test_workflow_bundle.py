@@ -4,7 +4,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
+from app.models.analysis_bundle import (
+    AnalysisBundle,
+    AnalysisBundleBuildStatus,
+    AnalysisBundleStatus,
+    BundleCheckStatus,
+)
 from app.workflow.bundle import (
     approve_bundle,
     reject_bundle,
@@ -134,7 +139,19 @@ class TestSubmitBundle:
 
 
 class TestApproveBundle:
+    def test_approve_requires_a_ready_build(self, mock_db, submitted_bundle):
+        with pytest.raises(ValueError, match="has not finished building"):
+            approve_bundle(mock_db, submitted_bundle)
+
+    def test_approve_requires_passed_checks(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PENDING
+        with pytest.raises(ValueError, match="passed its checks"):
+            approve_bundle(mock_db, submitted_bundle)
+
     def test_approve_from_submitted(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PASSED
         result = approve_bundle(mock_db, submitted_bundle)
         assert result.status == AnalysisBundleStatus.APPROVED_FOR_EXECUTION
 

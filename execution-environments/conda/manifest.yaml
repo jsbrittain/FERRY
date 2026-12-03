@@ -7,9 +7,3 @@ status: active
 # the Dockerfile in this directory. In production, build and publish to a
 # registry chosen by the institution.
 image_reference: "ferry/conda:latest"
-validation:
-  setup_command: >
-    if [ -f /analysis/environment.yml ]; then
-      micromamba install -y -n base -f /analysis/environment.yml
-      && micromamba clean --all --yes;
-    fi

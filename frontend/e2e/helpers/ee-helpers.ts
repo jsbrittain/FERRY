@@ -170,13 +170,20 @@ export async function pollBuild(
     );
     if (resp.ok()) {
       const bundle = await resp.json();
-      if (bundle.build_status === "environment_ready") {
+      // A bundle is reviewable only once it has built *and* passed its checks.
+      if (
+        bundle.build_status === "environment_ready" &&
+        bundle.check_status === "passed"
+      ) {
         return;
       }
       if (bundle.build_status === "environment_build_failed") {
         throw new Error(
           `Build failed: ${bundle.build_error || "unknown error"}`,
         );
+      }
+      if (bundle.check_status === "failed") {
+        throw new Error(`Checks failed: ${bundle.check_log || "unknown error"}`);
       }
     }
     await new Promise((r) => setTimeout(r, 5000));

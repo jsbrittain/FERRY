@@ -48,7 +48,6 @@ class ExecutionEnvironmentRead(BaseModel):
     status: str
     image_reference: str
     runtime_digest: str = ""
-    validation_setup_command: str | None = None
     created_at: datetime
     updated_at: datetime
 

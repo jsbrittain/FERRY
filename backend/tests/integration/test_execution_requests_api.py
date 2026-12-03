@@ -2,7 +2,11 @@ import uuid
 
 import pytest
 
-from app.models.analysis_bundle import AnalysisBundle
+from app.models.analysis_bundle import (
+    AnalysisBundle,
+    AnalysisBundleBuildStatus,
+    BundleCheckStatus,
+)
 from app.models.data_resource import DataResource
 from app.models.execution_environment import ExecutionEnvironment
 from app.models.project import Project
@@ -57,6 +61,10 @@ def bundle(db_session, project, execution_environment):
     db_session.commit()
     db_session.refresh(b)
     submit_bundle(db_session, b)
+    # Not under test here: mark the bundle built and checked so it is reviewable.
+    b.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+    b.check_status = BundleCheckStatus.PASSED
+    db_session.commit()
     approve_bundle(db_session, b)
     db_session.commit()
     db_session.refresh(b)
@@ -305,6 +313,9 @@ class TestAdminExecutionRequests:
         db_session.add(b2)
         db_session.commit()
         submit_bundle(db_session, b2)
+        b2.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        b2.check_status = BundleCheckStatus.PASSED
+        db_session.commit()
         approve_bundle(db_session, b2)
         db_session.commit()
 

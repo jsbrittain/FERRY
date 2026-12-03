@@ -767,7 +767,28 @@ export default function GovernanceBundlesPage() {
                              Another authorised moderator must supersede this analysis.
                           </span>
                         )}
-                        {isSubmitted && !blockedBySelfModeration && (
+                        {isSubmitted && !blockedBySelfModeration && (() => {
+                          const ready =
+                            b.build_status === "environment_ready" &&
+                            b.check_status === "passed";
+                          if (!ready) {
+                            return (
+                              <span
+                                style={{
+                                  color: "var(--color-text-secondary)",
+                                  fontSize: "0.85rem",
+                                  fontStyle: "italic",
+                                }}
+                              >
+                                {b.build_status !== "environment_ready"
+                                  ? "Awaiting build…"
+                                  : b.check_status === "failed"
+                                    ? "Checks failed; returned to the researcher."
+                                    : "Awaiting checks…"}
+                              </span>
+                            );
+                          }
+                          return (
                           <div style={{ display: "flex", gap: "var(--spacing-sm)" }}>
                             <button
                               className="btn btn-sm"
@@ -794,7 +815,8 @@ export default function GovernanceBundlesPage() {
                               {actionLoading ? "Processing…" : "Reject"}
                             </button>
                           </div>
-                        )}
+                          );
+                        })()}
                         {isApprovedForExec && !blockedBySelfModeration && (
                           <button
                             className="btn btn-sm"

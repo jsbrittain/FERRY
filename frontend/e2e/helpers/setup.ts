@@ -139,6 +139,23 @@ export async function createAndSubmitBundle(
   const submitResp = await ctx.post(`/api/projects/${projectId}/bundles/${bundle.id}/submit`);
   if (!submitResp.ok()) throw new Error(`Submit bundle failed: ${await submitResp.text()}`);
 
+  // Submission builds the environment and runs the checks. A moderator can only
+  // approve once both succeed, so wait here rather than in each spec.
+  const deadline = Date.now() + 300_000;
+  while (Date.now() < deadline) {
+    const resp = await ctx.get(`/api/projects/${projectId}/bundles/${bundle.id}`);
+    if (resp.ok()) {
+      const b = await resp.json();
+      if (b.build_status === "environment_ready" && b.check_status === "passed") break;
+      if (b.build_status === "environment_build_failed" || b.check_status === "failed") {
+        throw new Error(
+          `Bundle not reviewable: ${b.build_error || b.check_log || "unknown"}`,
+        );
+      }
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+
   await ctx.dispose();
   return bundle.id;
 }
