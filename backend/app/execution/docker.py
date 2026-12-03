@@ -147,6 +147,9 @@ class DockerExecutor(Executor):
             tmpfs={"/tmp": "mode=1777"},
             security_opt=["no-new-privileges:true"],
             mem_limit=settings.execution_mem_limit,
+            # Keep the memory limit hard: without this, Docker can allow the
+            # container to use swap in addition to its memory quota.
+            memswap_limit=settings.execution_mem_limit,
             nano_cpus=int(settings.execution_cpu_limit * 1e9),
             pids_limit=pids_limit or settings.execution_pids_limit,
             # Docker's default json-file driver has no size ceiling. A chatty

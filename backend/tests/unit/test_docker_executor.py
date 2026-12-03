@@ -140,6 +140,8 @@ class TestDockerExecutorHardening:
 
         kwargs = mock_client.containers.create.call_args.kwargs
         assert "mem_limit" in kwargs
+        assert "memswap_limit" in kwargs
+        assert kwargs["memswap_limit"] == kwargs["mem_limit"]
         assert "nano_cpus" in kwargs
         assert "pids_limit" in kwargs
 

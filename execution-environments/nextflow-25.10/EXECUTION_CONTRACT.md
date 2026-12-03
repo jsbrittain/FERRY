@@ -36,7 +36,7 @@ inherit that. The inner daemon is started with `--iptables=false`.
 
 | Resource | Scope |
 |----------|-------|
-| Memory | The job's cgroup; every nested container is charged to it |
+| Memory | The job's cgroup; every nested container is charged to it. Hard limit: swap is disabled. |
 | CPU | The job's cgroup, shared among nested processes |
 | PIDs | The job's cgroup; nextflow needs a higher floor than other classes |
 | Disk | **Not** capped; see the disk-usage issue |

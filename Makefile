@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-limits test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -315,6 +315,15 @@ dev: restart
 test-backend:
 	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration -v --no-header -q --tb=short -p no:cacheprovider
 
+# Run real-Docker resource-limit enforcement tests.
+# The backend service does not receive the Docker socket, so run a one-off
+# backend container with the socket explicitly mounted.  Depends on a running
+# stack and the execution-environment images (make install / bootstrap).
+test-limits:
+	./scripts/platform.sh compose run --rm --no-deps --user root \
+		-v /var/run/docker.sock:/var/run/docker.sock:ro \
+		backend python3 -m pytest tests/limits -v --no-header -q --tb=short -p no:cacheprovider
+
 # Run the execution (worker) integration test suite.
 # Worker source and test files are copied into the container at runtime;
 # PYTHONPATH is set so that ``from worker.main import ...`` resolves via
@@ -383,6 +392,9 @@ test:
 	$(MAKE) test-backend || failed=1; \
 	echo ""; \
 	$(MAKE) test-execution || failed=1; \
+	echo ""; \
+	$(MAKE) test-limits || failed=1; \
+	echo ""; \
 	$(MAKE) test-smoke || failed=1; \
 	echo ""; \
 	if [ $$failed -eq 0 ]; then echo "=== All tests passed ==="; else echo "=== Some tests failed ==="; exit 1; fi

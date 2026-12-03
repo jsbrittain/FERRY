@@ -24,6 +24,7 @@ import {
   getBundleState,
   submitBundleAsResearcher,
   ensureExecutionCompleted,
+  ensureExecutionFailed,
   outputFileNames,
   researcherContext,
 } from "../helpers/ee-helpers";
@@ -105,4 +106,49 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
   );
   expect(files).toContain("alpha.txt");
   expect(files).toContain("beta.txt");
+});
+
+test("Nextflow rejects a task memory request above the job budget", async () => {
+  test.setTimeout(600_000);
+  const TS = Date.now();
+  const bundleName = `Nextflow Memory Overrequest ${TS}`;
+
+  const project = await provisionExecutionTestProject(TS);
+  const { bundleId } = await createExecutionBundle(
+    project.id,
+    bundleName,
+    "nextflow-25.10",
+    "main.nf",
+    "nextflow",
+  );
+
+  // Ask for twice the job's default 4 GB memory budget. Nextflow should
+  // reject the task before launching it, rather than allowing the container
+  // to exceed the cgroup.
+  const overBudgetConfig =
+    fixture("nextflow.config").replace("memory = '256.MB'", "memory = '8.GB'") +
+    "\nlog { file = '/dev/stderr' }\n";
+  expect(overBudgetConfig).toContain("memory = '8.GB'");
+
+  await uploadBundleZip(project.id, bundleId, [
+    { name: "main.nf", content: fixture("main.nf") },
+    { name: "nextflow.config", content: overBudgetConfig },
+    { name: "ferry.yml", content: fixture("ferry.yml") },
+    { name: "params/ferry.yml", content: fixture("params/ferry.yml") },
+  ]);
+
+  await submitBundleAsResearcher(project.id, bundleId);
+
+  const api = await researcherContext();
+  try {
+    await pollBuild(project.id, bundleId, api);
+  } finally {
+    await api.dispose();
+  }
+
+  await approveBundle(bundleId, project.moderatorEmail);
+  const log = await ensureExecutionFailed(project.id, bundleId);
+  expect(log).toMatch(
+    /exceeds available memory|not enough memory|insufficient/i,
+  );
 });

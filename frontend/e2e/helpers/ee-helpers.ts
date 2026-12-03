@@ -369,15 +369,14 @@ export async function submitBundleAsResearcher(
   }
 }
 
-/**
- * Ensure an execution exists for the bundle and wait for it to complete.
- * Approval may already have auto-created one; only create another if not.
- */
-export async function ensureExecutionCompleted(
+type ExecutionOutcome = "completed" | "failed";
+
+async function waitForExecutionOutcome(
   projectId: string,
   bundleId: string,
-  timeoutMs = 300_000,
-): Promise<string> {
+  expected: ExecutionOutcome,
+  timeoutMs: number,
+): Promise<{ id: string; log: string }> {
   const ctx = await createApiContext(RESEARCHER_EMAIL, RESEARCHER_PASSWORD);
   try {
     let requestId: string | null = null;
@@ -409,8 +408,14 @@ export async function ensureExecutionCompleted(
       if (resp.ok()) {
         const list = await resp.json();
         const match = list.find((r: any) => r.id === requestId);
-        if (match?.status === "completed") return requestId as string;
-        if (match?.status === "failed" || match?.status === "cancelled") {
+        if (match?.status === expected) {
+          return { id: requestId as string, log: match.log || "" };
+        }
+        if (
+          match?.status === "completed" ||
+          match?.status === "failed" ||
+          match?.status === "cancelled"
+        ) {
           throw new Error(
             `Execution ${match.status}: ${match.log || "no log"}`,
           );
@@ -418,7 +423,55 @@ export async function ensureExecutionCompleted(
       }
       await new Promise((r) => setTimeout(r, 3000));
     }
-    throw new Error("Execution did not complete within the timeout");
+    throw new Error(`Execution did not reach ${expected} within the timeout`);
+  } finally {
+    await ctx.dispose();
+  }
+}
+
+/**
+ * Ensure an execution exists for the bundle and wait for it to complete.
+ * Approval may already have auto-created one; only create another if not.
+ */
+export async function ensureExecutionCompleted(
+  projectId: string,
+  bundleId: string,
+  timeoutMs = 300_000,
+): Promise<string> {
+  const outcome = await waitForExecutionOutcome(
+    projectId,
+    bundleId,
+    "completed",
+    timeoutMs,
+  );
+  return outcome.id;
+}
+
+/**
+ * Ensure an execution exists for the bundle and wait for it to fail.
+ * Returns the execution log so the caller can assert the failure reason.
+ * Project-facing execution responses omit the log; the admin detail exposes
+ * it, so read it with the administrator account.
+ */
+export async function ensureExecutionFailed(
+  projectId: string,
+  bundleId: string,
+  timeoutMs = 300_000,
+): Promise<string> {
+  const outcome = await waitForExecutionOutcome(
+    projectId,
+    bundleId,
+    "failed",
+    timeoutMs,
+  );
+
+  const ctx = await createApiContext(ADMIN_EMAIL, ADMIN_PASSWORD);
+  try {
+    const resp = await ctx.get(`/api/admin/execution-requests/${outcome.id}`);
+    if (!resp.ok()) {
+      throw new Error(`Fetch execution log failed: ${await resp.text()}`);
+    }
+    return (await resp.json()).log || "";
   } finally {
     await ctx.dispose();
   }
