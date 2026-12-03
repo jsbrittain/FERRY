@@ -102,7 +102,7 @@ change — any analysis code that references the old path will fail.
 
 Analysis code always uses this path regardless of:
 - the provider type (CSV, DuckDB, Parquet, etc.);
-- the deployment model (OrbStack, native Docker).
+- the deployment model (Multipass, OrbStack, or native Docker in CI).
 
 ```python
 import pandas as pd

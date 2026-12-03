@@ -3,8 +3,9 @@ set -euo pipefail
 
 # platform.sh — execution-environment abstraction for FERRY
 #
-# Reads .ferry-context to determine the execution target, then
-# dispatches platform operations to the appropriate backend.
+# Reads .ferry-context to determine the execution target, then dispatches
+# platform operations to the appropriate backend. Without a context the default
+# is the Multipass VM; CI writes a native context (make ci).
 #
 # Usage: ./scripts/platform.sh <command> [args...]
 #
@@ -26,7 +27,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 if [ -z "${FERRY_TARGET:-}" ] && [ -f "$REPO_ROOT/.ferry-context" ]; then
     . "$REPO_ROOT/.ferry-context"
 fi
-FERRY_TARGET="${FERRY_TARGET:-native}"
+FERRY_TARGET="${FERRY_TARGET:-multipass}"
 
 # — helpers -----------------------------------------------------------------------
 

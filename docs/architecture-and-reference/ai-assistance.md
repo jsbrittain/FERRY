@@ -67,7 +67,7 @@ Make target — it is written to `OLLAMA_MODEL` and pulled:
 make enable-ai MODEL=qwen2.5:0.5b
 ```
 
-For OrbStack deployments:
+For Multipass and OrbStack deployments:
 
 ```bash
 ./scripts/orbstack.sh ssh 'cd /opt/ferry && docker compose exec ollama ollama pull llama3.2'
@@ -89,7 +89,7 @@ Supported models include any model available in the
 
 `OLLAMA_NUM_THREADS` is pinned deliberately. Left to itself, Ollama uses the
 number of CPUs visible inside the container. Inside a VM that number does not
-reflect the CPU actually available to the guest — OrbStack, for example,
+reflect the CPU actually available to the guest — Multipass and OrbStack, for example,
 enforces CPU limits as a cgroup quota, which is invisible to the process. ggml
 throughput collapses at high thread counts (measured on an 8-vCPU VM: 128 tok/s
 at 4 threads versus 0.5 tok/s at 8), so reviews would exceed the timeout and be

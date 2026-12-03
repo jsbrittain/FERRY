@@ -20,15 +20,27 @@ Researchers develop analyses locally using schema documentation and synthetic da
 
 Install FERRY as an institutional platform.
 
-**Requirements**: Git, a container runtime, Make, [mkcert](https://github.com/FiloSottile/mkcert).
+**Requirements**:
 
-No other host dependencies are required. Python, Node.js, and PostgreSQL all run inside the platform.
+| Requirement | Purpose |
+|-------------|---------|
+| Git | Clone the repository |
+| Make | The supported administration interface |
+| [Multipass](https://multipass.run) | The Linux VM that hosts the platform (default target) |
 
-[mkcert](https://github.com/FiloSottile/mkcert) provides trusted local HTTPS certificates so that browsers do not show security warnings when accessing `https://localhost`. Install it before running `make install`:
+**Install Multipass before the first install.** Nothing else is needed on the
+host: Python, Node.js, PostgreSQL, Redis, Docker and the worker all run inside
+the VM.
 
 ```bash
-brew install mkcert
+brew install --cask multipass   # macOS
+sudo snap install multipass     # Linux
+multipass version               # verify
 ```
+
+[mkcert](https://github.com/FiloSottile/mkcert) is optional. When present, FERRY
+generates locally trusted HTTPS certificates; without it, a self-signed
+certificate is used and browsers warn once.
 
 ### Installation
 
@@ -40,15 +52,24 @@ cd FERRY
 make install
 ```
 
-This creates your FERRY installation, generates trusted local HTTPS certificates, creates the administrator account, publishes institutional assets, and leaves the platform running.
+`make install` creates the VM (Ubuntu 24.04, 2 CPU / 4 GB RAM / 60 GB disk by
+default), builds the images, starts the services, runs migrations, seeds the
+institution, and leaves the platform running.
 
-On the first installation, `.env` is created automatically with secure defaults. The administrator password is stored as `ADMIN_PASSWORD` in this file and is never displayed in the terminal. Subsequent installations reuse the existing configuration.
-
-The default installation uses OrbStack (macOS VM). To deploy with native Docker instead:
+The address is the VM's, not `localhost`, and is recorded in `.ferry-context`:
 
 ```bash
-make install TARGET=native    # native Docker deployment
+sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context
 ```
+
+On the first installation, `.env` is created automatically with secure defaults.
+The administrator password is stored as `ADMIN_PASSWORD` in that file and is
+never displayed in the terminal. Subsequent installations reuse it.
+
+`make install TARGET=orbstack` uses an OrbStack VM instead. Native Docker is
+**not** an installation target: it is the execution backend used by `make ci`
+for CI. See [Installation](docs/getting-started/installation.md) for the full
+lifecycle.
 
 ### Evaluation
 
@@ -84,9 +105,12 @@ To regenerate all secrets, delete `.env` and run `make install` again.
 
 | Command | Purpose |
 |---------|---------|
-| `make install` | Install FERRY (default: OrbStack; use `TARGET=native` for Docker-native deployment) |
+| `make install` | Install FERRY in a Multipass VM (default) |
 | `make seed-demo` | Seed evaluation personas and print welcome message |
-| `make dev` | Daily development workflow |
+| `make dev` | Daily development workflow (restart + reseed) |
+| `make test` | Unit, integration, worker and smoke tests |
+| `make deploy` | Deploy to a production host over SSH |
+| `make ci` | Bootstrap the stack on native Docker (CI only) |
 | `make uninstall` | Remove the local FERRY installation |
 
 `make uninstall` stops the platform services, removes the installation environment, and preserves the repository and `.env`. To fully reset, delete `.env` before reinstalling.

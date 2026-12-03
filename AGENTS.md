@@ -138,6 +138,10 @@ make test          Run unit, integration, and smoke tests
 
 The Makefile delegates all execution-backend-specific operations to `scripts/platform.sh`. Backend-specific logic is never added to public Make targets.
 
+**Multipass is the default target.** `make install` provisions a Multipass VM, and `platform.sh` assumes it when no `.ferry-context` exists. Multipass must be installed on the host before the first installation.
+
+**Native Docker is a CI and test backend, not an installation target.** `make install TARGET=native` exits with an error by design; `make ci` establishes a native execution context on a runner that already provides Docker.
+
 ## Execution abstraction (`scripts/platform.sh`)
 
 `platform.sh` translates platform operations into execution-backend-specific implementations.
@@ -173,7 +177,7 @@ Each execution backend selects its own orchestration identity. This is an implem
 
 | Backend | Orchestration user | Mechanism |
 |---------|-------------------|-----------|
-| native | current host user | direct execution |
+| native | current host user | direct execution (CI and tests only) |
 | orbstack | root | SSH as root |
 | multipass | ferry | `sudo -u ferry` via `multipass exec` |
 | remote | configured SSH user | SSH as user |
@@ -204,7 +208,7 @@ call inside `init-config.sh`.
 `PUBLIC_URL` is the canonical external address of an installation.
 
 - Established during installation by `init-config.sh`.
-- The default is `https://localhost`, which is correct for OrbStack and native Docker.
+- The default is `https://localhost`, which is correct for OrbStack and native Docker (CI). Multipass installations are reached at the VM IP, recorded as `FERRY_REACHABLE_URL` in `.ferry-context`.
 - Execution backends **never** silently mutate `PUBLIC_URL` in `.env`. Administrator configuration is authoritative.
 - Used by the backend for user-facing links (email notifications).
 - Derived at runtime by `bootstrap.sh` into `PUBLIC_URL_HOST` for Caddy configuration.
@@ -657,7 +661,7 @@ An HTTP middleware logs each request after completion:
 - **Institutional assets** (Data Resources, Execution Environments) are registered automatically via lifespan startup from YAML manifests.
 - **Researcher artefacts** (Projects, Analysis Bundles, Execution Requests) are created by users through the application. Projects have members (ProjectMembership) in addition to the owner/creator.
 - **Internal system artefacts** (AIBundleReview, BuildRequest, ExecutionImage, OutputSet) are created by background tasks and workers during platform operation.
-- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`.
+- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`, where `dependency_hash` includes the environment's runtime identity (`runtime:image_reference[:digest]`) for institutional and custom builds alike. Environment images are tagged by runtime version (e.g. `ferry/python-3.13:3.13.18`), so replacing a runtime invalidates the images built from its predecessor.
 - **Auth framework** (capabilities, roles, role–capability mappings) is seeded by `auth_framework_seeder.seed_auth_framework()` on first use (idempotent).
 - **Demo workspace** (optional) can be created by `seed-demo` CLI command — a development tool, not application startup logic.
 - **Manifest directories** (`RESOURCE_MANIFEST_DIR`, `ENVIRONMENT_MANIFEST_DIR`) are deployment configuration, not application defaults. Docker Compose sets them for development; production points them elsewhere.

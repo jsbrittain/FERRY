@@ -4,9 +4,10 @@ VM_DIR       ?= /opt/ferry
 SSH          ?= ssh $(VM_USER)@$(VM_HOST)
 PYTHON       ?= python3
 
-# Load execution context (silent if absent — defaults to native Docker).
+# Load execution context (silent if absent — defaults to the Multipass VM).
+# An installation establishes the context; make ci establishes a native one.
 -include .ferry-context
-FERRY_TARGET ?= native
+FERRY_TARGET ?= multipass
 
 .PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
@@ -16,7 +17,9 @@ FERRY_TARGET ?= native
 #
 #   TARGET=multipass (default)   — Multipass VM installation
 #   TARGET=orbstack              — OrbStack VM installation
-#   TARGET=native                — native Docker installation (no VM)
+#
+# Native Docker is not an installation target; it is the CI execution backend
+# used by `make ci`.
 #
 # Installs the platform, seeds the institution, and writes the execution context.
 # Idempotent — safe to run repeatedly.
@@ -50,12 +53,13 @@ else ifeq ($(TARGET),multipass)
 	./scripts/platform.sh run ./scripts/seed-institution.sh
 else ifeq ($(TARGET),native)
 	@echo ""
-	@echo "ERROR: Native installation is not yet supported."
+	@echo "ERROR: Native Docker is not an installation target."
 	@echo ""
-	@echo "The required host-level preparation has not been"
-	@echo "implemented.  Please use a VM-backed target:"
+	@echo "Installations run in a VM; native Docker is the execution"
+	@echo "backend for CI (make ci) and for tests on a Docker host."
+	@echo "Use one of:"
 	@echo ""
-	@echo "    make install TARGET=multipass"
+	@echo "    make install                 # Multipass (default)"
 	@echo "    make install TARGET=orbstack"
 	@echo ""
 	@exit 1
@@ -353,17 +357,19 @@ dev-prune-resources:
 	./scripts/platform.sh exec backend python -m app.cli resource-clean
 
 # Full CI bootstrap (init, build, start, seed all).
+# CI runs on native Docker, so the execution context is established first: the
+# default target is the Multipass VM, which a CI runner does not have.
 ci:
+	@echo "FERRY_TARGET=native" > .ferry-context
 	./scripts/init-config.sh
 	./scripts/platform.sh run ./scripts/bootstrap.sh
 	./scripts/platform.sh run ./scripts/seed-institution.sh
 	./scripts/platform.sh run ./scripts/seed-personas.sh
 	./scripts/platform.sh run ./scripts/seed-developer.sh
-	@echo "FERRY_TARGET=native" > .ferry-context
 
 # Destroy all CI resources (volumes + .env).
 ci-clean:
-	./scripts/platform.sh compose down -v
+	FERRY_TARGET=native ./scripts/platform.sh compose down -v
 	rm -f .env
 
 # Run the complete platform test suite.

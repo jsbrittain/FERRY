@@ -151,7 +151,7 @@ every environment that can.
 | `python -m pytest backend/tests/integration -v` | Integration tests | PostgreSQL + Redis + `ferry_test` |
 | `python -m pytest backend/tests/smoke -v` | Smoke tests | Full running stack |
 | `make test` | Unit + integration + smoke (native) | PostgreSQL + Redis + `ferry_test` |
-| `make test-backend` | Full suite (in container via SSH) | OrbStack VM + Docker stack |
+| `make test-backend` | Full suite (in container) | Running installation (Multipass or OrbStack) |
 | `make playwright` | Institutional acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/researcher.spec.ts` | Researcher persona acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/moderator.spec.ts` | Moderator persona acceptance | Full running stack |

@@ -7,7 +7,11 @@ This tutorial walks through the complete lifecycle of an analysis: from installa
 ## Before you begin
 
 1. [Install FERRY](installation.md).
-2. Verify the platform is running and accessible at `https://localhost`.
+2. Verify the platform is running and accessible at the address in `.ferry-context` (the Multipass VM's IP, `https://<vm-ip>`):
+
+   ```bash
+   sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context
+   ```
 3. Ensure at least one data resource is registered. The [Data Resources
    administrator guide](../administrator-guide/data-resources.md) covers the
    full workflow. For evaluation, the `demo-surveillance` resource is
@@ -22,7 +26,7 @@ This creates three accounts and prints their credentials. You will need all thre
 
 ## Step 1 — Log in as the Researcher
 
-Open `https://localhost` in your browser and log in with the **Researcher** credentials printed by `make seed-demo`.
+Open the address from `.ferry-context` in your browser and log in with the **Researcher** credentials printed by `make seed-demo`.
 
 The Researcher is the person who creates analyses. A researcher does not have the authority to approve bundles, release outputs, or manage the platform — they can create projects, build analysis bundles, and submit work for review.
 
