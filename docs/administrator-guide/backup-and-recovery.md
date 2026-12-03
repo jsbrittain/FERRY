@@ -114,7 +114,7 @@ The database is the authoritative store for:
 - User accounts and capabilities
 - Projects and project membership
 - Analysis bundles and their metadata
-- Execution requests and validation requests
+- Execution requests
 - Output sets and release package metadata
 - Audit events
 - Terms of service and acceptance records
@@ -254,7 +254,7 @@ After the platform is running, confirm that recovery is complete:
 
 ### Operational verification
 
-- [ ] A simple validation or execution completes successfully
+- [ ] A simple execution completes successfully
 - [ ] Release packages are accessible for download
 
 ## Host-managed resources

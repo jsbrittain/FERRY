@@ -26,6 +26,7 @@ import { RejectDialog } from "@/components/RejectDialog";
 import { ConfirmationDialog } from "@/components/ConfirmationDialog";
 import AIReviewCard from "@/components/AIReviewCard";
 import type { AIReview } from "@/components/AIReviewCard";
+import { waitingSuffix } from "@/lib/elapsed";
 
 const STATUS_FILTERS = [
   { value: "submitted", label: "Awaiting Review" },
@@ -767,7 +768,28 @@ export default function GovernanceBundlesPage() {
                              Another authorised moderator must supersede this analysis.
                           </span>
                         )}
-                        {isSubmitted && !blockedBySelfModeration && (
+                        {isSubmitted && !blockedBySelfModeration && (() => {
+                          const ready =
+                            b.build_status === "environment_ready" &&
+                            b.check_status === "passed";
+                          if (!ready) {
+                            return (
+                              <span
+                                style={{
+                                  color: "var(--color-text-secondary)",
+                                  fontSize: "0.85rem",
+                                  fontStyle: "italic",
+                                }}
+                              >
+                                {b.build_status !== "environment_ready"
+                                  ? `Awaiting build…${waitingSuffix(b.updated_at)}`
+                                  : b.check_status === "failed"
+                                    ? "Checks failed; returned to the researcher."
+                                    : `Awaiting checks…${waitingSuffix(b.updated_at)}`}
+                              </span>
+                            );
+                          }
+                          return (
                           <div style={{ display: "flex", gap: "var(--spacing-sm)" }}>
                             <button
                               className="btn btn-sm"
@@ -794,7 +816,8 @@ export default function GovernanceBundlesPage() {
                               {actionLoading ? "Processing…" : "Reject"}
                             </button>
                           </div>
-                        )}
+                          );
+                        })()}
                         {isApprovedForExec && !blockedBySelfModeration && (
                           <button
                             className="btn btn-sm"

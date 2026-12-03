@@ -186,6 +186,20 @@ Local Sensitive Data
 
 - PostgreSQL
 
+Connections are **request-scoped, not session-scoped**: `get_db` yields a
+session for one HTTP request and returns the connection when it ends. A user
+session is a cookie, not a database connection, so an idle user costs nothing.
+The pool is therefore a limit on *concurrent requests*, and a page that fetches
+per item spends it quickly.
+
+The pool is sized for the ASGI threadpool (`DB_POOL_SIZE` 10 +
+`DB_MAX_OVERFLOW` 20) with a deliberately short `DB_POOL_TIMEOUT` (5s): an
+exhausted pool should fail immediately with `503 The platform is busy` rather
+than stall every request for half a minute. Connections held for more than 10
+seconds are logged with the pool status, which is how a page that keeps a
+session while doing non-database work is identified. Pages fetch aggregates in
+one request rather than one request per row.
+
 ### Queue
 
 - Redis
@@ -242,7 +256,6 @@ Capability vocabulary:
 | `terms.manage` | Publish and manage terms of service |
 | `settings.manage` | View and update platform settings |
 | `audit.read` | Query the audit ledger |
-| `validation.run` | Run validation against representative datasets |
 | `build.customize` | Use Custom Build strategy for analysis bundles |
 | `governance.self_regulate` | Bypass self-moderation prevention |
 
@@ -252,9 +265,9 @@ Role templates:
 
 | Role | Capabilities |
 |------|-------------|
-| researcher | `project.manage`, `bundle.create`, `bundle.submit`, `execution.run`, `validation.run` |
+| researcher | `project.manage`, `bundle.create`, `bundle.submit`, `execution.run` |
 | moderator | All researcher + `project.members.manage`, `project.resources.manage`, `bundle.review`, `output.review` |
-| maintainer | All moderator + `output.release`, `environment.manage`, `data.manage`, `build.customize`, `validation.run` |
+| maintainer | All moderator + `output.release`, `environment.manage`, `data.manage`, `build.customize` |
 | admin | All capabilities |
 
 ### Advanced Permissions
@@ -282,7 +295,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 
 | Persona | Role | Responsibilities |
 |---------|------|------------------|
-| **Researcher** | `researcher` | Create projects, create analysis bundles, run validation, submit for review, request execution |
+| **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
 | **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
@@ -392,7 +405,7 @@ The institution publishes authoritative guidance to researchers through **reposi
 > **Operational state** belongs in PostgreSQL.
 > **Institutional knowledge** belongs in the repository.
 
-Operational state (users, projects, bundles, execution requests, validation requests, output sets, sessions, audit events, terms acceptances) is created and managed through the application at runtime. The database is the authoritative store.
+Operational state (users, projects, bundles, execution requests, output sets, sessions, audit events, terms acceptances) is created and managed through the application at runtime. The database is the authoritative store.
 
 Institutional knowledge (execution environment definitions, data resource publications, example analyses, bundle templates, schemas, documentation) is maintained in the repository and published to the database as a runtime index. The filesystem is the source of truth.
 
@@ -405,7 +418,7 @@ Each publication directory may contain:
 - `manifest.yaml` — registration metadata (identifier, name, description)
 - Artefact files (Dockerfiles, analysis code, schemas)
 - `README.md`, `DOCUMENTATION.md`, `SCHEMA.md` — researcher guidance
-- `representative/` — representative datasets for validation runs
+- `representative/` — representative datasets, published for researchers to develop against locally
 
 Publications are served to researchers through dedicated API endpoints (e.g., `/api/environments`, `/api/resources`, `/api/examples`, `/api/templates`) and are visible in the application UI.
 
@@ -422,11 +435,10 @@ Institutional Publications
    Bundle Workspace
          │
          ▼
-   Validation Run  (advisory)
-         │
-         ▼
    Submit for Review
          │
+         ├── build + static checks (automatic, on submission)
+         │     └── failure → back to the workspace with the reason
          ▼
    Institutional Governance
          │
@@ -445,27 +457,21 @@ Researchers browse institutional publications to understand what environments an
 
 Researchers create an Analysis Bundle within the Bundle Workspace. They select an execution environment, declare data resources, upload analysis code, and configure the entrypoint, interpreter, and arguments. The bundle remains in DRAFT status throughout preparation.
 
-### Stage 3: Validation (Advisory)
-
-Before submitting for review, researchers may run an operational validation. The bundle is executed against representative datasets only — governed data resources are never accessed. Validation outputs are transient and researcher-visible. Results include execution logs and output files. A "Validated" indicator confirms the bundle state at the time of validation. If the bundle changes after validation, the indicator warns "Bundle has changed since validation."
-
-Validation is never a submission gate. Researchers may always submit without validating.
-
-For task-oriented guidance on running validation, see the [Researcher Guide](../user-guides/researcher.md#validation).
-
-### Stage 4: Submission
+### Stage 3: Submission
 
 The researcher submits the bundle for institutional review. The bundle transitions from DRAFT to SUBMITTED status. No further edits are permitted.
 
-### Stage 5: Governance
+Submission builds the execution environment and runs static checks automatically (see [Submission Checks](#submission-checks)). If either fails the bundle returns to DRAFT with the reason attached.
 
-Institutional reviewers approve, reject, or supersede the bundle. If approved, the bundle transitions to APPROVED_FOR_EXECUTION and becomes eligible for institutional execution against governed data.
+### Stage 4: Governance
 
-### Stage 6: Execution
+Institutional reviewers approve, reject, or supersede the bundle. Approval is refused until the build is ready and the checks have passed. If approved, the bundle transitions to APPROVED_FOR_EXECUTION and becomes eligible for institutional execution against governed data.
+
+### Stage 5: Execution
 
 Approved bundles are executed against governed data resources within isolated Docker containers. The worker processes execution requests sequentially.
 
-### Stage 7: Output Release
+### Stage 6: Output Release
 
 Execution outputs undergo a two-stage approval process (output review then output release) before being made available to the researcher as a Release Package ZIP.
 
@@ -684,9 +690,9 @@ Researchers prepare Analysis Bundles in a **Bundle Workspace** — a mutable env
 - **Execution configuration**: select environment, set entrypoint, interpreter, CLI arguments, version, build strategy
 - **Resource declaration**: select data resources allocated to the project
 - **AI Review**: generate an optional AI analysis summary (when enabled)
-- **Validation Run**: execute the bundle against representative datasets before submission
+- **Build and checks**: submission status, with the reason when it returns to draft
 
-The workspace is the single source of truth while the bundle is in DRAFT status. Changes are persisted via explicit save actions, and the workspace also saves pending changes automatically before submitting or validating.
+The workspace is the single source of truth while the bundle is in DRAFT status. Changes are persisted via explicit save actions, and the workspace also saves pending changes automatically before submitting.
 
 ### Bundle Model
 
@@ -709,6 +715,8 @@ AnalysisBundle
 ├── build_strategy          ("institutional" | "custom")
 ├── build_status            (environment_not_built | building | ready | failed)
 ├── build_error             (error message if build failed)
+├── check_status            (not_checked | pending | passed | failed)
+├── check_log               (static check output, shown to the researcher)
 ├── execution_image_id      (FK → ExecutionImage, set after successful build)
 ├── created_at
 └── updated_at
@@ -768,7 +776,7 @@ APPROVED_FOR_EXECUTION
 ```
 
 - **DRAFT** — The bundle is being created/edited. Only the owner can modify it. Strategy may be changed and bundle contents may not yet be consistent with the strategy.
-- **SUBMITTED** — The owner has submitted the bundle for review. Strategy and contents are validated for consistency at this transition point. No further edits allowed.
+- **SUBMITTED** — The owner has submitted the bundle for review. Submission builds the environment and runs static checks; the bundle becomes approvable once both succeed. No further edits allowed.
 - **APPROVED_FOR_EXECUTION** — A reviewer (moderator or above) has approved the bundle. Execution requests can now reference it.
 - **REJECTED** — A reviewer has rejected the bundle.
 - **SUPERSEDED** — A previously approved bundle has been replaced by a newer version.
@@ -779,28 +787,35 @@ Only bundles in `APPROVED_FOR_EXECUTION` status can be used to create Execution 
 
 ### Operational Lifecycle
 
-After governance approval, the platform proceeds through an operational lifecycle to prepare and execute the analysis.
-
-When the institutional setting **Automatically execute approved analysis bundles** is enabled (the default):
+The operational lifecycle starts at submission, because building and checking is
+what makes a bundle reviewable:
 
 ```
-APPROVED_FOR_EXECUTION
-    │
-    ▼
+submit
+  │
+  ▼
 Build execution environment  (worker picks up PENDING BuildRequest)
-    │
-    ├─── Build succeeded → Platform creates initial Execution Request
-    │       │
-    │       ▼
-    │    Worker executes (same poll cycle, identical to manual requests)
-    │       │
-    │       ▼
-    │    Execution completed → Output Set created (PENDING_REVIEW)
-    │
-    └─── Build failed → No execution request created
+  │
+  ├─── Build failed → bundle returns to DRAFT (bundle.returned)
+  │
+  └─── Build succeeded
+          │
+          ▼
+       Static check (same worker, inline)
+          │
+          ├─── Check failed → bundle returns to DRAFT (bundle.returned)
+          │
+          └─── Check passed → SUBMITTED, awaiting review
+                  │
+                  ▼
+               Moderator approves → APPROVED_FOR_EXECUTION
+                  │
+                  ├─── Automatic execution enabled (default):
+                  │      Platform creates the initial Execution Request
+                  │      Worker executes → Output Set created (PENDING_REVIEW)
+                  │
+                  └─── Disabled: the researcher creates it via Run Analysis
 ```
-
-If the institutional setting is disabled, the workflow pauses after approval and a researcher must manually create an Execution Request via the **Run Analysis** action.
 
 #### Automatic vs Manual Creation
 
@@ -833,87 +848,46 @@ For task-oriented guidance on creating and managing bundles, see the [Researcher
 
 ---
 
-## Validation Run
+## Submission Checks
 
-A **Validation Run** is an advisory operational check that executes an Analysis Bundle against representative datasets before submission. It verifies operational correctness — whether the analysis code executes successfully — not scientific correctness.
+Submitting a bundle builds its environment and then runs a **static check**. The
+check establishes that the bundle assembles; it never executes the analysis.
+Running unreviewed code is the governed act the platform exists to control, so it
+is never a development convenience.
 
-### Architectural Principles
+### What each interpreter checks
 
-- Validation uses the **same execution pipeline** as institutional execution (worker, Docker executor, image build, logging, timeout handling)
-- Validation mounts **representative datasets only** — governed data resources are never accessed
-- Representative datasets are **repository-backed publication artefacts**, located at `{RESOURCE_MANIFEST_DIR}/{resource_identifier}/representative/`
-- Representative data uses the **same directory structure and filenames** as governed data — analysis code does not change between validation and production
-- Validation outputs are **transient** — stored as metadata on the ValidationRequest, not as OutputSet records
-- Validation is **never a submission gate** — researchers may always submit without validating
-- Validation is **researcher-visible only** — outputs are not visible to other project members or administrators
+| Interpreter | Check |
+|-------------|-------|
+| Python | The entry point compiles (`compile()`). Nothing is imported or run. |
+| R | The entry point parses (`Rscript -e 'parse(...)'`). Nothing is evaluated. |
+| Shell | `bash -n`: syntax only. |
+| Nextflow | `nextflow inspect -format json` (the workflow parses), and the container images the pipeline resolves are compared with those declared in `ferry.yml`. |
 
-### ValidationRequest Model
+### Outcome
 
-ValidationRequest is independent of ExecutionRequest, OutputSet, and governance:
+- **Passed** — the bundle stays SUBMITTED and becomes approvable.
+- **Failed** — the bundle returns to DRAFT with the reason recorded on the bundle
+  (`build_error` / `check_log`), the same detail in the build log, an email to the
+  creator, and a `bundle.returned` audit event (`reason` = `build_failed` |
+  `check_failed`, plus `detail`).
 
-```
-ValidationRequest
-├── id                      (UUID, auto-generated)
-├── project_id              (FK → Project)
-├── analysis_bundle_id      (FK → AnalysisBundle)
-├── name                    (human-readable label)
-├── timeout_seconds         (default 3600, minimum 60)
-├── parameter_overrides     (JSON dict)
-├── status                  (enum: pending, running, completed, failed, cancelled)
-├── log                     (execution log text)
-├── output_files            (JSON list of {filename, size})
-├── bundle_content_hash     (execution fingerprint — SHA-256 of files + config)
-├── requested_by_id         (FK → User)
-├── created_at
-└── updated_at
-```
+A return is not a rejection. Rejection is a moderator's decision about a reviewed
+analysis; a return is a mechanical outcome of building and checking the artefact.
 
-### Bundle Consistency
+### Approval gate
 
-An **execution fingerprint** is computed at validation request creation time, covering everything that affects execution:
+`approve_bundle` refuses unless `build_status == environment_ready` and
+`check_status == passed`. The review queue renders "Awaiting build" or "Awaiting
+checks" instead of an approve action, so the gate is visible to the reviewer as
+well as enforced by the API.
 
-- uploaded file contents
-- execution environment identifier
-- entrypoint
-- interpreter
-- arguments
-- resource identifiers (sorted deterministically)
-- build strategy
+### Representative datasets
 
-The fingerprint is recomputed when checking bundle status. If the current fingerprint differs from the stored one, the bundle has changed since validation. The UI surfaces this as:
-
-| Condition | Display |
-|-----------|---------|
-| No validation run exists | *(no indicator)* |
-| Bundle matches last validation | ✅ **Validated** |
-| Bundle changed since validation | ⚠️ **Bundle has changed since validation** |
-
-### Execution Flow
-
-```
-Researcher clicks "Run Validation"
-         │
-         ▼
-Save pending bundle changes
-         │
-         ▼
-Create ValidationRequest (status: PENDING)
-         │
-         ▼
-Worker polls PENDING → RUNNING
-         │
-         ▼
-DockerExecutor launches container with representative data mounts
-         │
-         ▼
-Analysis executes against representative data
-         │
-         ▼
-Worker captures outputs (transient, no OutputSet)
-         │
-         ▼
-ValidationRequest → COMPLETED (or FAILED)
-```
+Representative datasets are publication artefacts: they are published for
+researchers to download and develop against locally. The platform never runs
+them. A validation run would require unbounded execution of unreviewed code with
+network access, against data that may not exist in a given installation.
 
 ---
 
@@ -1188,7 +1162,7 @@ Each analysis executes inside an isolated container with:
 
 ## Worker Architecture
 
-The **Worker** is a standalone service that polls for Pending requests and processes them sequentially in priority order: ValidationRequests first (fast feedback for researchers), then BuildRequests (image construction), then ExecutionRequests (institutional execution).
+The **Worker** is a standalone service that polls for pending work and processes it sequentially: BuildRequests (image construction followed by the static check), then approved bundles awaiting automatic execution, then ExecutionRequests (institutional execution).
 
 The worker does not make governance decisions. It performs operational actions that are consequences of previously completed governance decisions.
 
@@ -1197,19 +1171,39 @@ The worker does not make governance decisions. It performs operational actions t
 ```
 Worker Poll Loop
   │
-  ├── 1. Poll: db → Pending ValidationRequest
-  │         process_validation(request)
-  │
-  ├── 2. Poll: db → Pending BuildRequest
+  ├── 1. Poll: db → Pending BuildRequest
   │         process_build(request)
   │         │
-  │         └── On successful build completion:
-  │               If AUTO_EXECUTE is enabled:
-  │                 create_execution_request(requested_by_id=WORKER_USER_ID)
+  │         ├── Build + static check passed → bundle ready for review
+  │         └── Either failed → bundle returned to DRAFT (bundle.returned)
+  │
+  ├── 2. Poll: db → approved bundles awaiting automatic execution
+  │         If AUTO_EXECUTE is enabled:
+  │           create_execution_request(requested_by_id=WORKER_USER_ID)
   │
   └── 3. Poll: db → Pending ExecutionRequest
             execute_request(request)
 ```
+
+### Interrupted Work
+
+Work that stops reporting progress is interrupted by the worker rather than left
+for a human to find:
+
+- **At startup**: builds left `BUILDING` and executions left `RUNNING` by a
+  previous process are requeued once (`attempts = 1`). A second interruption
+  fails them; a build failure returns the bundle to draft with the usual
+  `bundle.returned` audit event, notification and reason.
+- **While running**: work that outlives its own recorded `timeout_seconds` (plus
+  a grace period) is interrupted the same way, which covers a builder or
+  executor that hangs past its timeout.
+- **Cancellation**: an execution left `CANCELLING` by a restart is completed as
+  `CANCELLED`, because the intent to stop was already recorded.
+
+This is why `attempts` exists on `BuildRequest` and `ExecutionRequest`: the poll
+loop only selects `PENDING` work, so without an explicit recovery path an
+interrupted task would keep its bundle in "building" and its review queue entry
+in "Awaiting build" indefinitely.
 
 When **Automatic execution** is enabled, the worker is responsible for:
 
@@ -1246,19 +1240,6 @@ Worker
   │
   └── Failure: capture stderr → Failed
 ```
-
-### Validation Execution
-
-For validation runs against representative datasets, the worker follows the same execution pipeline but:
-
-- **Mounts representative data** from `{RESOURCE_MANIFEST_DIR}/{resource_identifier}/representative/` to `/data/{alias}/` instead of mounting governed data through the provider system
-- **Outputs are transient** — stored as file metadata on the ValidationRequest record, not as OutputSet records
-- **No governance** — no OutputSet, no review, no release package
-- **Audit events** are operational only (`validation.completed`, `validation.failed`)
-
-### Unified Mount Resolution
-
-The worker uses a single `resolve_mounts(bundle, db, representative=False)` function that parameterises source path resolution. When `representative=True`, it resolves from the resource manifest directory. When `representative=False`, it resolves through the provider system. Both mount at the same target path (`/data/{alias}`), ensuring the same analysis code works against both governed and representative data.
 
 ### Executor Abstraction
 
@@ -1394,15 +1375,18 @@ The Build Strategy is recorded on the Analysis Bundle as explicit metadata (`bui
 
 The platform supports three distinct execution workflows, each with different governance requirements:
 
-### 1. Validation Workflow
+### 1. Checks (part of submission)
 
-Researchers run advisory operational checks against representative datasets. No governance is involved — outputs are transient and researcher-visible only.
+There is no separate validation step. Submitting builds the environment and runs a
+static check; it never executes the analysis.
 
 ```
-DRAFT bundle → Run Validation → Results displayed → (optional) Modify → Re-validate
+DRAFT bundle → Submit → Build → Static check → SUBMITTED (awaiting review)
+                    └──────────── failure ──→ DRAFT (reason, email, bundle.returned)
 ```
 
-Validation uses the **same execution pipeline** as governed execution (worker, Docker executor, image build, logging, timeout handling) but mounts **representative datasets only** — governed data resources are never accessed.
+Representative datasets are not used by the platform. They are published for
+researchers to develop against locally.
 
 ### 2. Build Workflow
 
@@ -1440,7 +1424,8 @@ frontend/e2e/
 ├── execution-environment-acceptance/  # Tier 3: Execution Environment Acceptance
 │   ├── python-3.13.spec.ts        Proves python-3.13 honours its execution contract
 │   ├── python-3.14.spec.ts        Proves python-3.14 honours its execution contract
-│   └── conda.spec.ts              Proves the conda environment honours its execution contract
+│   ├── conda.spec.ts              Proves the conda environment honours its execution contract
+│   └── nextflow-25.10.spec.ts     Proves the Nextflow runtime honours its execution contract
 └── helpers/                       Shared test infrastructure
 ```
 
@@ -1451,7 +1436,7 @@ Each persona test validates that a specific institutional role can complete its 
 - **Administrator**: create users, publish terms, view audit log
 - **Maintainer**: manage environments, create projects with custom builds, release outputs
 - **Moderator**: review and approve/reject bundles and output sets
-- **Researcher**: create projects, create bundles, run validation, submit for review
+- **Researcher**: create projects, create bundles, submit for review
 
 ### Tier 2 — Institutional Acceptance
 
@@ -1479,12 +1464,13 @@ This is a system test — not UI, not API — covering frontend, backend, databa
 
 Each execution environment acceptance test verifies that a published EE honours its execution contract. These tests validate that the environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here.
 
-### Legacy e2e tests
-
-The following e2e tests continue to validate specific feature areas and are referenced from CI:
+### Feature e2e tests
 
 - `frontend/e2e/custom-build-workflow.spec.ts` — custom build workflow
-- `frontend/e2e/validation-workflow.spec.ts` — validation workflow
+
+The Nextflow acceptance test is excluded from CI by name on the command line
+(`--grep-invert`), because GitHub's runners cannot initialise `sysbox-fs`. It runs
+in every environment that can.
 
 ## Notification Architecture
 
@@ -1553,7 +1539,7 @@ Route-specific error handling takes precedence. The global handlers only fire wh
 
 ### Worker Resilience
 
-The worker runs as a single-threaded polling loop that processes `ValidationRequest`, `BuildRequest`, and `ExecutionRequest` items in priority order. Three resilience mechanisms prevent the worker from crashing or leaking work:
+The worker runs as a single-threaded polling loop that processes `BuildRequest` (including the static check) and `ExecutionRequest` items in priority order. Three resilience mechanisms prevent the worker from crashing or leaking work:
 
 1. **Database connection backoff**: If the database is unreachable, the worker retries with exponential backoff (1s, 2s, 4s, ..., max 60s). Backoff resets on successful connection.
 2. **Outer catch-all**: Any unexpected exception during a poll cycle is logged with a full traceback. The loop continues to the next cycle.
@@ -1587,13 +1573,12 @@ For operational guidance on configuration, logging, and health checks, see [Conf
 16. **The Execution Environment defines the institutional execution contract. Custom Build extends it; it does not create new execution environments.**
 17. **Capability enforcement happens at creation and submission, not during approval. The reviewer evaluates the immutable artefact, not the entitlement.**
 18. **Operational state belongs in PostgreSQL. Institutional knowledge belongs in the repository.**
-19. **Validation Run is advisory operational verification. It never replaces or bypasses institutional governance.**
-20. **Representative datasets are repository-backed publication artefacts. They are not DataResource records.**
-21. **Validation mounts the same paths as production execution. Analysis code does not change between validation and production.**
+19. **Validation checks that a bundle assembles; execution is the governed act. Checks never execute the analysis, and never run before review.**
+20. **Representative datasets are repository-backed publication artefacts for local development. They are not DataResource records and the platform does not run them.**
 22. **Platform UI is organised around institutional responsibility, not implementation detail. The homepage, Projects list, and header all derive from the user's role.**
 23. **Execution Environments define execution contracts validated by dedicated acceptance tests.**
 24. **Email notifications are responsibility-transfer alerts, not status updates. They inform the right people at governance transition points, not on every data change.**
-25. **The three execution workflows (Validation, Build, Governed Execution) are architecturally distinct. Each has its own governance requirements and lifecycle.**
+25. **The three workflows (Checks, Build, Governed Execution) are architecturally distinct. Checks run as part of submission; execution remains the governed act.**
 26. **Governance provenance and execution provenance are separate concerns. Governance decisions derive from submission provenance (`submitted_by`), not from who requested execution (`requested_by`).**
 27. **Automatic execution is not a separate execution model. It is the automatic creation of the initial Execution Request after a successful build. Subsequent execution requests continue to use the existing manual workflow unchanged. The worker reuses `create_execution_request()` for both automatic and manual creation, ensuring identical validation rules and lifecycle semantics.**
 

@@ -19,3 +19,18 @@ def render_output_released(
     subject = "[FERRY] Results available"
     body = f"{project_name}\n\n{bundle_name}\n\nResults:\n{results_url}"
     return subject, body
+
+
+def render_bundle_returned(
+    project_name: str,
+    bundle_name: str,
+    reason: str,
+    detail: str,
+    bundle_url: str,
+) -> tuple[str, str]:
+    subject = "[FERRY] Bundle returned to draft"
+    body = (
+        f"{project_name}\n\n{bundle_name}\n\n"
+        f"Reason: {reason}\n\n{detail}\n\nBundle:\n{bundle_url}"
+    )
+    return subject, body

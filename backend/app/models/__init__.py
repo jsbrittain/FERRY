@@ -42,7 +42,6 @@ from app.models.terms_acceptance import TermsAcceptance
 from app.models.terms_of_service import TermsOfService
 from app.models.user import User, UserRole
 from app.models.user_role import UserRoleAssignment
-from app.models.validation_request import ValidationRequest, ValidationRequestStatus
 
 __all__ = [
     "AIBundleReview",
@@ -84,6 +83,4 @@ __all__ = [
     "UserCapability",
     "UserRole",
     "UserRoleAssignment",
-    "ValidationRequest",
-    "ValidationRequestStatus",
 ]

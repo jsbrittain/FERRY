@@ -8,6 +8,10 @@ import {
   createAndSubmitBundle,
 } from "../helpers/setup";
 
+// Submitting builds and checks the bundle before it can be reviewed, so the
+// setup phase can consume minutes; the default 5 minute budget is not enough.
+test.setTimeout(600_000);
+
 test("Moderator Acceptance", async ({ page }) => {
   const TS = Date.now();
   const moderatorEmail = `moderator-${TS}@setup.local`;

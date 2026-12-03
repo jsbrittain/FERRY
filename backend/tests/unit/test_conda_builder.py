@@ -151,19 +151,36 @@ class TestCondaBuilder:
         assert result.success is False
         assert "build failed" in result.build_log
 
-    def test_build_fails_without_environment_yml(self):
+    @patch("app.builders.conda.shutil.rmtree")
+    @patch("app.builders.conda.docker.from_env")
+    def test_build_without_environment_yml_uses_base_environment(
+        self, mock_docker_from_env, mock_rmtree
+    ):
+        """The dependency file is optional: absence means the micromamba base env.
+
+        micromamba accepts an empty dependency list ("Nothing to do"), so the
+        template can stay unconditional.
+        """
+        mock_client = MagicMock()
+        mock_image = MagicMock()
+        mock_image.tags = ["ferry/builds/test:abc"]
+        mock_client.images.build.return_value = (mock_image, [])
+        mock_client.images.get.return_value = None
+        mock_docker_from_env.return_value = mock_client
+
         with tempfile.TemporaryDirectory() as tmp:
-            bundle_path = Path(tmp)
-            dockerfile = CondaBuilder.get_template_dockerfile()
             result = self.builder.build(
-                bundle_path=bundle_path,
-                dockerfile=dockerfile,
-                base_image="ferry/conda:latest",
+                bundle_path=Path(tmp),
+                dockerfile=CondaBuilder.get_template_dockerfile(),
+                base_image="ferry/conda:2.8.1",
                 image_tag="ferry/builds/test:abc",
             )
-        assert result.success is False
-        assert "environment.yml" in result.build_log
-        assert "environment.yaml" in result.build_log
+
+        assert result.success is True
+        context = Path(mock_client.images.build.call_args.kwargs["path"])
+        definition = (context / "environment.yml").read_text()
+        assert "dependencies: []" in definition
+        assert "no environment.yml" in result.build_log
 
     def test_build_raises_when_dockerfile_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

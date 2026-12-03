@@ -13,14 +13,25 @@ class Interpreter(str, enum.Enum):
     PYTHON = "python"
     SHELL = "shell"
     R = "r"
+    NEXTFLOW = "nextflow"
 
     @property
     def executable(self) -> str:
-        return {"python": "python", "shell": "bash", "r": "Rscript"}[self.value]
+        return {
+            "python": "python",
+            "shell": "bash",
+            "r": "Rscript",
+            "nextflow": "nextflow",
+        }[self.value]
 
     @property
     def label(self) -> str:
-        return {"python": "Python", "shell": "Shell", "r": "R"}[self.value]
+        return {
+            "python": "Python",
+            "shell": "Shell",
+            "r": "R",
+            "nextflow": "Nextflow",
+        }[self.value]
 
 
 class AnalysisBundleCreate(BaseModel):
@@ -73,9 +84,14 @@ class AnalysisBundleRead(BaseModel):
     )
     build_error: str = ""
     build_log: str = ""
+    check_status: str = "not_checked"
+    check_log: str = ""
     resource_identifiers: list[str] = []
     outputs: list[str] = []
     parameters: dict = {}
+    images: list[str] = []
+    source_repo: str = ""
+    source_commit: str = ""
     created_at: datetime
     updated_at: datetime
     project_name: str = ""

@@ -119,15 +119,33 @@ test("Canonical Workflow", async ({ page }) => {
   await page.getByLabel("Interpreter").selectOption("Python");
   await page.getByText("(demo-surveillance)").click();
 
-  await page.getByRole("button", { name: "Run Validation" }).click();
-  await expect(page.locator(".card").filter({ hasText: "Validation Run" }).getByText(/completed/)).toBeVisible({ timeout: 180_000 });
-
   await page.getByRole("button", { name: "Save and Close" }).click();
   await page.waitForURL(/\/projects\/[^/]+\/analysis$/);
   await page.getByText(analysisName).click();
   await page.waitForURL(/\/projects\/[^/]+\/analysis\/[^/]+$/);
   await page.getByRole("button", { name: "Submit for Review" }).click();
   await expect(page.getByText("Submitted")).toBeVisible();
+
+  // Submission builds and checks the bundle; approval is only possible after.
+  const submittedBundleId = page.url().match(/\/analysis\/([^/]+)/)?.[1];
+  if (submittedBundleId) {
+    const deadline = Date.now() + 300_000;
+    while (Date.now() < deadline) {
+      const resp = await page.request.get(
+        `/api/projects/${projectId}/bundles/${submittedBundleId}`,
+      );
+      if (resp.ok()) {
+        const b = await resp.json();
+        if (b.build_status === "environment_ready" && b.check_status === "passed") break;
+        if (b.build_status === "environment_build_failed" || b.check_status === "failed") {
+          throw new Error(
+            `Bundle not reviewable: ${b.build_error || b.check_log || "unknown"}`,
+          );
+        }
+      }
+      await page.waitForTimeout(2000);
+    }
+  }
   await page.getByRole("button", { name: "Sign out" }).click();
 
   // ===================================================================

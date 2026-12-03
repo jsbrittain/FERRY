@@ -4,11 +4,12 @@ VM_DIR       ?= /opt/ferry
 SSH          ?= ssh $(VM_USER)@$(VM_HOST)
 PYTHON       ?= python3
 
-# Load execution context (silent if absent — defaults to native Docker).
+# Load execution context (silent if absent — defaults to the Multipass VM).
+# An installation establishes the context; make ci establishes a native one.
 -include .ferry-context
-FERRY_TARGET ?= native
+FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -16,7 +17,9 @@ FERRY_TARGET ?= native
 #
 #   TARGET=multipass (default)   — Multipass VM installation
 #   TARGET=orbstack              — OrbStack VM installation
-#   TARGET=native                — native Docker installation (no VM)
+#
+# Native Docker is not an installation target; it is the CI execution backend
+# used by `make ci`.
 #
 # Installs the platform, seeds the institution, and writes the execution context.
 # Idempotent — safe to run repeatedly.
@@ -50,12 +53,13 @@ else ifeq ($(TARGET),multipass)
 	./scripts/platform.sh run ./scripts/seed-institution.sh
 else ifeq ($(TARGET),native)
 	@echo ""
-	@echo "ERROR: Native installation is not yet supported."
+	@echo "ERROR: Native Docker is not an installation target."
 	@echo ""
-	@echo "The required host-level preparation has not been"
-	@echo "implemented.  Please use a VM-backed target:"
+	@echo "Installations run in a VM; native Docker is the execution"
+	@echo "backend for CI (make ci) and for tests on a Docker host."
+	@echo "Use one of:"
 	@echo ""
-	@echo "    make install TARGET=multipass"
+	@echo "    make install                 # Multipass (default)"
 	@echo "    make install TARGET=orbstack"
 	@echo ""
 	@exit 1
@@ -309,7 +313,7 @@ dev: restart
 # Drops the file-backed cache to avoid stale last-failed artefacts.
 # Depends on a running stack (make restart / make dev).
 test-backend:
-	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration tests/smoke -v --no-header -q --tb=short -p no:cacheprovider
+	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration -v --no-header -q --tb=short -p no:cacheprovider
 
 # Run the execution (worker) integration test suite.
 # Worker source and test files are copied into the container at runtime;
@@ -317,12 +321,24 @@ test-backend:
 # normal package lookup.  Depends on a running stack (make restart / make dev).
 test-execution:
 	@echo "Preparing worker test environment..."
-	./scripts/platform.sh compose exec --user root backend mkdir -p /worker_src /worker_tests 2>/dev/null
-	./scripts/platform.sh compose cp worker backend:/worker_src/worker 2>/dev/null
-	./scripts/platform.sh compose cp worker/tests backend:/worker_tests 2>/dev/null
+	# No host-side redirection here: `platform.sh compose` becomes `multipass exec`
+	# on the Multipass backend, and redirecting its output from the host hangs.
+	./scripts/platform.sh compose exec --user root backend mkdir -p /worker_src /worker_tests
+	./scripts/platform.sh compose cp worker backend:/worker_src/worker
+	./scripts/platform.sh compose cp worker/tests backend:/worker_tests
 	@echo "Running worker tests..."
 	./scripts/platform.sh compose exec -e PYTHONPATH=/worker_src/worker backend \
 		python3 -m pytest /worker_tests/ -v --tb=short -p no:cacheprovider
+
+# Run smoke tests from the host against the running deployment.
+# These exercise the public TLS endpoint, so they must run where the platform is
+# reachable (the VM address, not the container's localhost).
+test-smoke:
+	@BASE=$$(sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context 2>/dev/null || true); \
+	if [ -z "$$BASE" ] && [ -f .env ]; then \
+		BASE=$$(sed -n 's/^PUBLIC_URL=//p' .env 2>/dev/null || true); \
+	fi; \
+	cd backend && FERRY_REACHABLE_URL="$${BASE:-https://localhost}" $(PYTHON) -m pytest tests/smoke -v --no-header -q
 
 dev-destroy:
 	./scripts/platform.sh compose down
@@ -341,17 +357,19 @@ dev-prune-resources:
 	./scripts/platform.sh exec backend python -m app.cli resource-clean
 
 # Full CI bootstrap (init, build, start, seed all).
+# CI runs on native Docker, so the execution context is established first: the
+# default target is the Multipass VM, which a CI runner does not have.
 ci:
+	@echo "FERRY_TARGET=native" > .ferry-context
 	./scripts/init-config.sh
 	./scripts/platform.sh run ./scripts/bootstrap.sh
 	./scripts/platform.sh run ./scripts/seed-institution.sh
 	./scripts/platform.sh run ./scripts/seed-personas.sh
 	./scripts/platform.sh run ./scripts/seed-developer.sh
-	@echo "FERRY_TARGET=native" > .ferry-context
 
 # Destroy all CI resources (volumes + .env).
 ci-clean:
-	./scripts/platform.sh compose down -v
+	FERRY_TARGET=native ./scripts/platform.sh compose down -v
 	rm -f .env
 
 # Run the complete platform test suite.
@@ -365,6 +383,7 @@ test:
 	$(MAKE) test-backend || failed=1; \
 	echo ""; \
 	$(MAKE) test-execution || failed=1; \
+	$(MAKE) test-smoke || failed=1; \
 	echo ""; \
 	if [ $$failed -eq 0 ]; then echo "=== All tests passed ==="; else echo "=== Some tests failed ==="; exit 1; fi
 

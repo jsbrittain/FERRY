@@ -2,82 +2,118 @@
 
 Setting up a local development environment for contributing to FERRY.
 
+## Before you start
+
+Complete an installation first — it creates the Multipass VM and the execution
+context that every other make target depends on:
+
+```bash
+brew install --cask multipass   # macOS
+sudo snap install multipass     # Linux
+make install
+```
+
+See [Installation](installation.md) for prerequisites, VM sizing, and how to
+find the platform's address.
+
 ## Development workflow
 
-After installation, the standard edit–build–run cycle is:
+The standard edit–build–run cycle is:
 
 ```bash
 make dev
 ```
 
-This restarts application services and reseeds development data (users, terms). It is faster than re-installing and preserves your working data.
+This restarts the application services and reseeds institutional and development
+data (personas, the test database). It is faster than reinstalling and preserves
+your working data.
 
-## Iteration speed
-
-For faster iteration on a single service:
+For a single service:
 
 ```bash
 make build SVC=frontend   # rebuild and restart the frontend only
 make build SVC=backend    # rebuild and restart the backend only
 ```
 
-The stack runs in an OrbStack VM. Logs are available via:
+The stack runs in the Multipass VM. Logs and a shell:
 
 ```bash
-make logs                     # tail all container logs
+make logs      # tail all container logs
+make shell     # interactive shell in the VM
 ```
+
+The repository is mounted into the VM at `/opt/ferry`, so edits on the host are
+visible to the containers immediately; `make build` rebuilds the image when code
+changes.
 
 ## Code quality
 
 | Command | What it does |
 |---------|--------------|
-| `make format` | Auto-format code (ruff for Python, prettier for TypeScript) |
+| `make format` | Auto-format code (ruff for Python) |
 | `make lint` | Static analysis (ruff check) |
 | `make fix` | Auto-fix all fixable lint issues |
 
 ## Testing
 
-| Command | What it runs |
-|---------|--------------|
-| `make test` | Unit + integration + smoke tests (requires local PostgreSQL + Redis) |
-| `make playwright` | e2e institutional acceptance test (requires full stack) |
-| `python -m pytest backend/tests/unit -v` | Unit tests only (no database) |
-| `python -m pytest backend/tests/integration -v` | Integration tests (requires test database) |
+| Command | What it runs | Requirements |
+|---------|--------------|--------------|
+| `make test` | Unit tests on the host, then integration, worker and smoke tests in the stack | Running installation |
+| `make test-backend` | Backend integration suite inside the container | Running installation |
+| `make test-execution` | Worker integration suite inside the container | Running installation |
+| `make test-smoke` | HTTPS smoke tests against the deployment | Running installation |
+| `make playwright` | Acceptance suite (personas, institution, execution environments) | Running installation + browsers |
 
-For testing inside the running stack:
+`make test` creates and uses the `ferry_test` database inside the VM; it does not
+need a database on the host. The Playwright specs are executed from `frontend/`:
 
 ```bash
-make test-backend             # run all backend tests inside the container
+cd frontend
+npx playwright test e2e/acceptance/researcher.spec.ts
 ```
 
-See [Testing](../architecture-and-reference/testing.md) for the full testing reference.
+See [Testing](../architecture-and-reference/testing.md) for the full reference,
+including which specs CI excludes and why.
 
 ## Backend development
 
-From `backend/`:
+Edits are picked up by the running stack after `make build SVC=backend`. For
+direct work with the backend tooling, from `backend/`:
 
 ```bash
-pip install -e ".[dev]"       # install dev dependencies
-alembic upgrade head           # apply pending migrations
+pip install -e ".[dev]"       # install dev dependencies (host Python)
+alembic upgrade head          # apply pending migrations
 alembic revision --autogenerate -m "description"  # create a new migration
 ```
 
-The backend runs with hot reload during development. Changes to Python files are picked up automatically.
+The backend applies pending migrations on startup, so a rebuild is usually
+enough.
 
 ## Database changes
 
-The SQLAlchemy models are the source of truth for the schema. When you modify a model:
+SQLAlchemy models are the source of truth for the schema. When you modify a
+model:
 
 1. Generate a migration: `alembic revision --autogenerate -m "description"`
 2. Review the generated file in `alembic/versions/`
 3. Apply: `alembic upgrade head`
 4. Verify with tests
 
-During active development, the migration chain is periodically squashed to prevent unbounded growth. See AGENTS.md for the current policy.
+During active development, the migration chain is periodically squashed. See
+AGENTS.md for the current policy.
+
+## Resetting
+
+| Command | Effect |
+|---------|--------|
+| `make dev-drop-db` | Drop and recreate the schema (destructive, development only) |
+| `make dev-destroy` | Stop and remove containers, keeping the VM |
+| `make uninstall` | Remove the VM and the installation (keeps `.env`) |
 
 ## VM runtime reference
 
-For details on the OrbStack development environment (filesystem mounts, networking, troubleshooting), see `vm/runtime.md` in the repository root.
+For the runtime specification (filesystem layout, networking, hardware
+minimums), see [vm/runtime.md](../../vm/runtime.md).
 
 ## Next steps
 

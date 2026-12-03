@@ -184,6 +184,9 @@ def create_bundle(
         description=data.get("description", ""),
         outputs=data.get("outputs", []),
         parameters=data.get("parameters", {}),
+        images=data.get("images", []),
+        source_repo=data.get("source_repo", ""),
+        source_commit=data.get("source_commit", ""),
         build_strategy=data.get("build_strategy", BuildStrategy.INSTITUTIONAL),
     )
     db.add(bundle)

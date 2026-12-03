@@ -52,6 +52,26 @@ class TestBundleStoreContentValidation:
         with pytest.raises(ValueError, match="Path traversal"):
             store.store(uuid.uuid4(), upload, "run.py")
 
+    def test_directory_entries_accepted(self, store):
+        """Real archivers write directory entries (``zip -r``, Finder).
+
+        They are named with a trailing slash, which is normal and must not be
+        mistaken for a traversal attempt.
+        """
+        content = _make_zip(
+            {
+                "params/": b"",
+                "params/ferry.yml": b"outdir: /output\n",
+                "main.nf": b"workflow { }\n",
+            }
+        )
+        bundle_id = uuid.uuid4()
+        store.store(bundle_id, _mock_upload(content), "main.nf")
+        stored = store.get_path(bundle_id)
+        assert (stored / "params").is_dir()
+        assert (stored / "params" / "ferry.yml").read_text() == "outdir: /output\n"
+        store.delete(bundle_id)
+
     def test_absolute_path_rejected(self, store):
         content = _make_zip({"/etc/passwd": b"root:x", "run.py": b"ok"})
         upload = _mock_upload(content)

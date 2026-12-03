@@ -4,9 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import {
-  AnalysisBundle,
-  getProjects,
-  getProjectBundles,
+  getProjectsOverview,
   getAdminBundles,
   getAdminOutputSets,
   getAdminExecutionRequests,
@@ -38,20 +36,15 @@ interface SectionData {
 
 async function loadResearcher(): Promise<SectionData> {
   try {
-    const projects = await getProjects();
-    const bundleLists = await Promise.all(
-      projects.map((p) =>
-        getProjectBundles(p.id).catch(() => [] as AnalysisBundle[]),
-      ),
+    // One aggregate request. Fetching every bundle of every project made the
+    // homepage cost grow with the researcher's project history, and eventually
+    // exhausted the connection pool.
+    const projects = await getProjectsOverview();
+    const draftCount = projects.reduce((n, p) => n + p.counts.draft, 0);
+    const submittedCount = projects.reduce(
+      (n, p) => n + p.counts.awaiting_approval,
+      0,
     );
-    const allBundles = bundleLists.flat();
-
-    const draftCount = allBundles.filter(
-      (b) => b.status === "draft",
-    ).length;
-    const submittedCount = allBundles.filter(
-      (b) => b.status === "submitted",
-    ).length;
 
     const items: SectionItem[] = [];
     if (draftCount > 0) {

@@ -4,7 +4,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
+from app.models.analysis_bundle import (
+    AnalysisBundle,
+    AnalysisBundleBuildStatus,
+    AnalysisBundleStatus,
+    BuildStrategy,
+    BundleCheckStatus,
+)
+from app.models.execution_environment import ExecutionEnvironment
 from app.workflow.bundle import (
     approve_bundle,
     reject_bundle,
@@ -18,6 +25,20 @@ def mock_db():
     return MagicMock()
 
 
+def _environment():
+    # Submission enqueues a build, which mixes the runtime identity into the
+    # cache key, so the environment must carry real strings rather than mocks.
+    env = ExecutionEnvironment(
+        identifier="python-3.13-test",
+        name="Python 3.13",
+        runtime="python-3.13",
+        image_reference="ferry/python-3.13:3.13.18",
+        status="active",
+    )
+    env.id = uuid.uuid4()
+    return env
+
+
 @pytest.fixture
 def draft_bundle():
     b = MagicMock(spec=AnalysisBundle)
@@ -28,6 +49,9 @@ def draft_bundle():
     b.rejection_reason = None
     b.rejected_by_id = None
     b.rejected_at = None
+    b.execution_environment = _environment()
+    b.execution_environment_id = b.execution_environment.id
+    b.build_strategy = BuildStrategy.INSTITUTIONAL
     return b
 
 
@@ -35,6 +59,9 @@ def draft_bundle():
 def submitted_bundle():
     b = MagicMock(spec=AnalysisBundle)
     b.id = uuid.uuid4()
+    b.execution_environment = _environment()
+    b.execution_environment_id = b.execution_environment.id
+    b.build_strategy = BuildStrategy.INSTITUTIONAL
     b.status = AnalysisBundleStatus.SUBMITTED
     b.submitted_by_id = uuid.uuid4()
     b.submitted_at = datetime.now(timezone.utc)
@@ -134,7 +161,19 @@ class TestSubmitBundle:
 
 
 class TestApproveBundle:
+    def test_approve_requires_a_ready_build(self, mock_db, submitted_bundle):
+        with pytest.raises(ValueError, match="has not finished building"):
+            approve_bundle(mock_db, submitted_bundle)
+
+    def test_approve_requires_passed_checks(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PENDING
+        with pytest.raises(ValueError, match="passed its checks"):
+            approve_bundle(mock_db, submitted_bundle)
+
     def test_approve_from_submitted(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PASSED
         result = approve_bundle(mock_db, submitted_bundle)
         assert result.status == AnalysisBundleStatus.APPROVED_FOR_EXECUTION
 

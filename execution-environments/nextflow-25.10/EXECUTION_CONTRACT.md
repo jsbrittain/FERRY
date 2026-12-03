@@ -1,0 +1,59 @@
+# Execution Contract — Nextflow 25.10
+
+This environment runs a Nextflow workflow and lets it create its own task
+containers. It is the **workflow execution class**: the job container hosts a
+Docker daemon, and Nextflow's `docker` executor spawns task containers inside it.
+
+## Platform requirements
+
+The job container is created with the Sysbox runtime (`sysbox-runc`), which
+gives it a user namespace and a virtualised `/proc` and `/sys`. Without Sysbox a
+nested daemon cannot start. Sysbox is installed by guest provisioning; see
+`scripts/bootstrap.sh` and `scripts/healthcheck.sh`.
+
+## Filesystem
+
+| Path | Purpose | Permissions |
+|------|---------|-------------|
+| `/analysis` | Bundle source (workflow, `bin/`, `data/`, `params/`) | Read-only to the workflow |
+| `/data` | Authorised data resources | Read-only |
+| `/work` | Nextflow launch directory and work directory | Read-write |
+| `/output` | Analysis results, harvested after the run | Read-write |
+
+## Container images
+
+Task images are **preloaded into this image** at build time, from the `images`
+declared in the bundle's `ferry.yml`. Execution has no network, so an image that
+is not preloaded cannot be pulled: the preloaded set is the allowlist. A
+workflow that references an undeclared image fails at task submission.
+
+## Network
+
+No egress at any level. The job container has no network, and task containers
+inherit that. The inner daemon is started with `--iptables=false`.
+
+## Resource limits
+
+| Resource | Scope |
+|----------|-------|
+| Memory | The job's cgroup; every nested container is charged to it |
+| CPU | The job's cgroup, shared among nested processes |
+| PIDs | The job's cgroup; nextflow needs a higher floor than other classes |
+| Disk | **Not** capped; see the disk-usage issue |
+
+Nextflow reads its available memory from the job's cgroup, so the budget is
+already visible to the scheduler: a task requesting more than the job allows is
+rejected with "requirement exceeds available memory" rather than being
+OOM-killed mid-run. No separate budget needs to be injected.
+
+The runtime itself costs roughly 600–700 MB before any task runs. A job whose
+cap is below that fails before the pipeline starts.
+
+## Authoring notes
+
+- Task memory must fit the job's budget. Nextflow refuses to schedule a task
+  that requests more than is available.
+- `NXF_VER`, `NXF_HOME` and `NXF_OFFLINE` are set in the image. Do not unset
+  them: the launcher will try to download.
+- The pipeline's `manifest.nextflowVersion` must be satisfied by this
+  environment's version.

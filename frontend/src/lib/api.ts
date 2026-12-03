@@ -48,6 +48,19 @@ export interface Project {
   updated_at: string;
 }
 
+export interface ProjectCounts {
+  draft: number;
+  awaiting_approval: number;
+  ready: number;
+  running: number;
+  awaiting_release: number;
+  released: number;
+}
+
+export interface ProjectOverview extends Project {
+  counts: ProjectCounts;
+}
+
 export interface ProjectCreate {
   name: string;
   description?: string;
@@ -109,6 +122,8 @@ export interface AnalysisBundle {
   build_status: string;
   build_error: string;
   build_log: string;
+  check_status: string;
+  check_log: string;
   source_path: string;
   runtime: string;
   display_runtime: string;
@@ -232,37 +247,6 @@ export interface OutputSetListItem {
   updated_at: string;
 }
 
-export interface ValidationRequest {
-  id: string;
-  project_id: string;
-  analysis_bundle_id: string;
-  name: string;
-  timeout_seconds: number;
-  parameter_overrides: Record<string, unknown>;
-  status: string;
-  log: string;
-  output_files: { filename: string; size: number }[];
-  bundle_content_hash: string;
-  requested_by_id: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ValidationRequestCreate {
-  analysis_bundle_id: string;
-  name?: string;
-  timeout_seconds?: number;
-  parameter_overrides?: Record<string, unknown>;
-}
-
-export interface BundleValidationStatus {
-  last_validation_id: string | null;
-  last_validation_hash: string;
-  current_bundle_hash: string;
-  is_validated: boolean;
-  has_changed: boolean;
-}
-
 export interface DashboardStats {
   projects: number;
   jobs: number;
@@ -279,6 +263,8 @@ export interface ExecutionEnvironment {
   status: string;
   image_reference: string;
   display_name: string;
+  /** Interpreters this environment can run, derived from its runtime. */
+  supported_interpreters: string[];
   created_at: string;
   updated_at: string;
 }
@@ -347,6 +333,10 @@ export function getCurrentUser(): Promise<User> {
 
 export function getProjects(): Promise<Project[]> {
   return request<Project[]>("/api/projects");
+}
+
+export function getProjectsOverview(): Promise<ProjectOverview[]> {
+  return request<ProjectOverview[]>("/api/projects/overview");
 }
 
 export function getProject(id: string): Promise<Project> {
@@ -803,40 +793,6 @@ export function getOutputSetDownloadUrl(
   requestId: string,
 ): string {
   return `/api/projects/${projectId}/execution-requests/${requestId}/outputs/download`;
-}
-
-// --- Validation Requests ---
-
-export async function createValidationRequest(
-  projectId: string,
-  bundleId: string,
-  data: ValidationRequestCreate,
-): Promise<ValidationRequest> {
-  return request<ValidationRequest>(
-    `/api/projects/${projectId}/bundles/${bundleId}/validations`,
-    {
-      method: "POST",
-      body: JSON.stringify(data),
-    },
-  );
-}
-
-export async function getBundleValidations(
-  projectId: string,
-  bundleId: string,
-): Promise<ValidationRequest[]> {
-  return request<ValidationRequest[]>(
-    `/api/projects/${projectId}/bundles/${bundleId}/validations`,
-  );
-}
-
-export async function getBundleValidationStatus(
-  projectId: string,
-  bundleId: string,
-): Promise<BundleValidationStatus> {
-  return request<BundleValidationStatus>(
-    `/api/projects/${projectId}/bundles/${bundleId}/validation-status`,
-  );
 }
 
 export interface ArtefactList {

@@ -4,6 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
+import { minutesSince } from "@/lib/elapsed";
+import {
+  entrypointHint,
+  interpreterExtensions,
+  interpreterLabel,
+} from "@/lib/interpreters";
 import {
   AnalysisBundle,
   BundleFile,
@@ -22,11 +28,6 @@ import {
   createExecutionRequest,
   updateProjectBundle,
   checkResourceTerms,
-  BundleValidationStatus,
-  createValidationRequest,
-  getBundleValidations,
-  getBundleValidationStatus,
-  ValidationRequest,
 } from "@/lib/api";
 import { formatBundleStatus, bundleStatusStyle } from "@/lib/status";
 import LogViewer from "@/components/LogViewer";
@@ -71,78 +72,6 @@ export default function AnalysisDetailPage() {
   // Without this, browsers may suppress the change event when the same
   // file is selected repeatedly, preventing re-upload.
   const [uploadInputKey, setUploadInputKey] = useState(0);
-
-  // Validation state
-  const [validations, setValidations] = useState<ValidationRequest[]>([]);
-  const [validationStatus, setValidationStatus] = useState<BundleValidationStatus | null>(null);
-  const [validationLoading, setValidationLoading] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-
-  // Expanded validation log
-  const [expandedValidation, setExpandedValidation] = useState<string | null>(null);
-
-  const fetchValidationState = useCallback(async () => {
-    if (!bundleId) return;
-    try {
-      const [vList, status] = await Promise.all([
-        getBundleValidations(projectId, bundleId),
-        getBundleValidationStatus(projectId, bundleId),
-      ]);
-      setValidations(vList);
-      setValidationStatus(status);
-    } catch {
-      // Validation API may not be available in all deployments
-    }
-  }, [projectId, bundleId]);
-
-  useEffect(() => {
-    if (bundle?.status === "draft") {
-      fetchValidationState();
-    }
-  }, [bundle?.status, fetchValidationState]);
-
-  const handleRunValidation = async () => {
-    setValidationLoading(true);
-    setValidationError(null);
-    try {
-      // Save pending changes first — same pattern as handleSubmit
-      await updateProjectBundle(projectId, bundleId, {
-        name: editName,
-        execution_environment_id: editEnvId || undefined,
-        entrypoint: editEntrypoint || undefined,
-        interpreter: editInterpreter as any,
-        arguments: editArguments || undefined,
-        build_strategy: editBuildStrategy,
-        version: editVersion || undefined,
-        description: editDescription || undefined,
-        resource_identifiers: selectedResources.length > 0 ? selectedResources : undefined,
-      });
-    } catch {
-      setValidationError("Failed to save changes before validation");
-      setValidationLoading(false);
-      return;
-    }
-
-    try {
-      await createValidationRequest(projectId, bundleId, {
-        analysis_bundle_id: bundleId,
-      });
-      // Poll for completion
-      const poll = setInterval(async () => {
-        const vList = await getBundleValidations(projectId, bundleId);
-        setValidations(vList);
-        const latest = vList[0];
-        if (latest && (latest.status === "completed" || latest.status === "failed" || latest.status === "cancelled")) {
-          clearInterval(poll);
-          setValidationLoading(false);
-          await fetchValidationState();
-        }
-      }, 3000);
-    } catch (e) {
-      setValidationError(e instanceof Error ? e.message : "Failed to start validation");
-      setValidationLoading(false);
-    }
-  };
 
   const fetchBundle = useCallback(async () => {
     const b = await getProjectBundle(projectId, bundleId);
@@ -393,14 +322,44 @@ export default function AnalysisDetailPage() {
   }, [bundle?.status, projectId]);
 
   // Entrypoint candidates from files
+  const selectedEnv = useMemo(
+    () => environments.find((e) => e.id === editEnvId),
+    [environments, editEnvId],
+  );
+
+  // Offered by the environment itself: a workflow environment runs Nextflow, a
+  // language environment runs its interpreter and a shell. With no environment
+  // selected there is nothing to choose from, so the select is disabled.
+  const availableInterpreters = useMemo(
+    () =>
+      selectedEnv?.supported_interpreters?.length
+        ? selectedEnv.supported_interpreters
+        : [],
+    [selectedEnv],
+  );
+
   const entrypointCandidates = useMemo(() => {
-    const candidates = bundleFiles.filter((f) => {
-      const topLevel = !f.path.includes("/");
-      const ext = f.path.split(".").pop()?.toLowerCase();
-      return topLevel && (ext === "py" || ext === "r" || ext === "sh");
-    });
-    return candidates.map((f) => f.path);
-  }, [bundleFiles]);
+    const allowed = interpreterExtensions(editInterpreter);
+    return bundleFiles
+      .filter((f) => !f.path.includes("/"))
+      .filter((f) => {
+        const ext = f.path.split(".").pop()?.toLowerCase();
+        return ext !== undefined && allowed.includes(ext);
+      })
+      .map((f) => f.path);
+  }, [bundleFiles, editInterpreter]);
+
+  // With a single candidate there is nothing to decide, so select it. Waits for
+  // files to load so it cannot clear an entrypoint saved on the bundle.
+  useEffect(() => {
+    if (bundleFiles.length === 0) return;
+    if (
+      entrypointCandidates.length === 1 &&
+      editEntrypoint !== entrypointCandidates[0]
+    ) {
+      setEditEntrypoint(entrypointCandidates[0]);
+    }
+  }, [bundleFiles.length, entrypointCandidates, editEntrypoint]);
 
   const handleSaveDraft = async () => {
     setSavingDraft(true);
@@ -543,7 +502,7 @@ export default function AnalysisDetailPage() {
             <div style={{ fontSize: "0.8rem", color: "var(--color-text-secondary)", marginBottom: "var(--spacing-xs)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>
               Interpreter
             </div>
-            <div>{bundle.interpreter === "python" ? "Python" : bundle.interpreter === "shell" ? "Shell" : bundle.interpreter === "r" ? "R" : bundle.interpreter}</div>
+            <div>{interpreterLabel(bundle.interpreter)}</div>
           </div>
 
           <div style={{ marginBottom: "var(--spacing-md)" }}>
@@ -1008,7 +967,15 @@ export default function AnalysisDetailPage() {
               <select
                 id="edit-env"
                 value={editEnvId}
-                onChange={(e) => setEditEnvId(e.target.value)}
+                onChange={(e) => {
+                  const envId = e.target.value;
+                  setEditEnvId(envId);
+                  const env = environments.find((x) => x.id === envId);
+                  const supported = env?.supported_interpreters ?? [];
+                  if (supported.length > 0 && !supported.includes(editInterpreter)) {
+                    setEditInterpreter(supported[0]);
+                  }
+                }}
                 style={{
                   width: "100%",
                   padding: "var(--spacing-xs) var(--spacing-sm)",
@@ -1119,7 +1086,7 @@ export default function AnalysisDetailPage() {
                 </select>
               ) : bundleFiles.length > 0 ? (
                 <div style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", fontStyle: "italic" }}>
-                  No entrypoint candidates detected. Add a .py, .R, or .sh file at the top level.
+                  No entrypoint candidates detected. Add a {entrypointHint(editInterpreter)} file at the top level.
                 </div>
               ) : (
                 <div style={{ fontSize: "0.85rem", color: "var(--color-text-secondary)", fontStyle: "italic" }}>
@@ -1138,6 +1105,7 @@ export default function AnalysisDetailPage() {
               <select
                 id="edit-interpreter"
                 value={editInterpreter}
+                disabled={availableInterpreters.length === 0}
                 onChange={(e) => setEditInterpreter(e.target.value)}
                 style={{
                   width: "100%",
@@ -1148,9 +1116,11 @@ export default function AnalysisDetailPage() {
                   background: "var(--color-bg)",
                 }}
               >
-                <option value="python">Python</option>
-                <option value="shell">Shell</option>
-                <option value="r">R</option>
+                {availableInterpreters.map((value) => (
+                  <option key={value} value={value}>
+                    {interpreterLabel(value)}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -1261,162 +1231,70 @@ export default function AnalysisDetailPage() {
         </div>
 
         <div className="card" style={{ marginBottom: "var(--spacing-lg)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "var(--spacing-sm)" }}>
-            <h3
-              style={{
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                color: "var(--color-text-secondary)",
-                margin: 0,
-              }}
-            >
-              Validation Run
-            </h3>
-            {validationStatus?.is_validated && (
-              <span style={{ fontSize: "0.8rem", color: "#2e7d32", fontWeight: 600 }}>
-                ✅ Validated
-              </span>
-            )}
-            {validationStatus?.has_changed && (
-              <span style={{ fontSize: "0.8rem", color: "#ed6c02", fontWeight: 600 }}>
-                ⚠️ Bundle has changed since validation
-              </span>
-            )}
-          </div>
-
-          <div style={{ marginBottom: "var(--spacing-md)" }}>
-            <button
-              className="btn btn-primary"
-              onClick={handleRunValidation}
-              disabled={
-                validationLoading ||
-                !editEnvId ||
-                bundleFiles.length === 0 ||
-                (entrypointCandidates.length > 0 && !editEntrypoint)
-              }
-              title={
-                validationLoading
-                  ? "Validation in progress"
-                  : !editEnvId && bundleFiles.length === 0
-                    ? "Select an execution environment and upload analysis files"
-                    : !editEnvId
-                      ? "Select an execution environment"
-                      : bundleFiles.length === 0
-                        ? "Upload analysis files first"
-                        : entrypointCandidates.length > 0 && !editEntrypoint
-                          ? "Select an entrypoint"
-                          : "Run validation"
-              }
-            >
-              {validationLoading ? "Running..." : "Run Validation"}
-            </button>
-            {validationError && (
-              <div style={{ color: "#d32f2f", fontSize: "0.85rem", marginTop: "var(--spacing-xs)" }}>
-                {validationError}
-              </div>
-            )}
-            {!editEnvId && bundleFiles.length === 0 && (
-              <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
-                Select an execution environment and upload analysis files to enable validation.
-              </div>
-            )}
-            {!editEnvId && bundleFiles.length > 0 && (
-              <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
-                Select an execution environment to enable validation.
-              </div>
-            )}
-            {editEnvId && bundleFiles.length === 0 && (
-              <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
-                Upload analysis files to enable validation.
-              </div>
-            )}
-            {editEnvId && bundleFiles.length > 0 && entrypointCandidates.length > 0 && !editEntrypoint && (
-              <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
-                Select an entrypoint to enable validation.
-              </div>
-            )}
-          </div>
-
-          {validations.length > 0 && (
+          <h3
+            style={{
+              fontSize: "0.85rem",
+              fontWeight: 600,
+              textTransform: "uppercase",
+              letterSpacing: "0.05em",
+              color: "var(--color-text-secondary)",
+              marginBottom: "var(--spacing-sm)",
+            }}
+          >
+            Build and Checks
+          </h3>
+          <p style={{ color: "var(--color-text-secondary)", fontSize: "0.85rem", marginBottom: "var(--spacing-sm)" }}>
+            Building and checking run automatically when you submit. Neither
+            executes the analysis.
+          </p>
+          <div style={{ display: "flex", gap: "var(--spacing-lg)", fontSize: "0.85rem", marginBottom: "var(--spacing-sm)" }}>
             <div>
-              <table className="table" style={{ fontSize: "0.85rem" }}>
-                <thead>
-                  <tr>
-                    <th>Run</th>
-                    <th>Status</th>
-                    <th>Files</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {validations.slice(0, 5).map((v, i) => (
-                    <tr key={v.id}>
-                      <td style={{ fontWeight: 500 }}>#{validations.length - i}</td>
-                      <td>
-                        <span
-                          style={{
-                            color: v.status === "completed" ? "#2e7d32"
-                              : v.status === "failed" ? "#d32f2f"
-                              : v.status === "running" ? "#1565c0"
-                              : "var(--color-text-secondary)",
-                            fontWeight: 600,
-                          }}
-                        >
-                          {v.status}
-                        </span>
-                      </td>
-                      <td style={{ color: "var(--color-text-secondary)" }}>
-                        {v.output_files?.length ?? 0} file{(v.output_files?.length ?? 0) !== 1 ? "s" : ""}
-                      </td>
-                      <td>
-                        <button
-                          className="btn"
-                          style={{ fontSize: "0.75rem", padding: "1px 6px" }}
-                          onClick={() =>
-                            setExpandedValidation(
-                              expandedValidation === v.id ? null : v.id
-                            )
-                          }
-                        >
-                          {expandedValidation === v.id ? "Hide Log" : "View Log"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <span style={{ fontWeight: 600 }}>Build</span>:{" "}
+              {bundle.build_status === "environment_ready"
+                ? "ready"
+                : bundle.build_status === "environment_building"
+                  ? "building"
+                  : bundle.build_status === "environment_build_failed"
+                    ? "failed"
+                    : "not built"}
             </div>
-          )}
-
-          {expandedValidation && (
-            <div style={{ marginTop: "var(--spacing-sm)" }}>
-              {(() => {
-                const v = validations.find((r) => r.id === expandedValidation);
-                if (!v) return null;
-                return (
-                  <div>
-                    <LogViewer log={v.log} title={`Validation Log: ${v.name}`} maxHeight="300px" />
-                    {v.output_files && v.output_files.length > 0 && (
-                      <div style={{ marginTop: "var(--spacing-sm)" }}>
-                        <div style={{ fontSize: "0.8rem", color: "var(--color-text-secondary)", marginBottom: "var(--spacing-xs)", fontWeight: 600 }}>
-                          Output Files
-                        </div>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "var(--spacing-xs)" }}>
-                          {v.output_files.map((f) => (
-                            <div key={f.filename} style={{ fontSize: "0.85rem", fontFamily: "var(--font-mono)" }}>
-                              {f.filename} — {f.size > 1024 ? `${(f.size / 1024).toFixed(1)} KB` : `${f.size} bytes`}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
+            <div>
+              <span style={{ fontWeight: 600 }}>Checks</span>:{" "}
+              {bundle.check_status === "passed"
+                ? "passed"
+                : bundle.check_status === "pending"
+                  ? "running"
+                  : bundle.check_status === "failed"
+                    ? "failed"
+                    : "not run"}
             </div>
-          )}
+          </div>
+          {(() => {
+            const waiting =
+              bundle.build_status === "environment_building" ||
+              bundle.check_status === "pending";
+            const minutes = waiting ? minutesSince(bundle.updated_at) : null;
+            if (minutes === null || minutes < 2) return null;
+            return (
+              <p
+                style={{
+                  color: "var(--color-text-secondary)",
+                  fontSize: "0.8rem",
+                  marginBottom: "var(--spacing-sm)",
+                }}
+              >
+                Waiting {minutes} minutes. Builds and checks normally finish in
+                a few minutes; if this does not change, the worker may be
+                unavailable and an administrator should check it.
+              </p>
+            );
+          })()}
+          {bundle.build_error ? (
+            <LogViewer log={bundle.build_error} title="Build Error" maxHeight="240px" />
+          ) : null}
+          {bundle.check_status === "failed" && bundle.check_log ? (
+            <LogViewer log={bundle.check_log} title="Check Output" maxHeight="240px" />
+          ) : null}
         </div>
 
         <div
@@ -1441,21 +1319,11 @@ export default function AnalysisDetailPage() {
           </h3>
           <div style={{ color: "var(--color-text-secondary)", fontSize: "0.85rem", lineHeight: 1.6 }}>
             To submit your analysis for institutional review, ensure the following are configured: analysis files, execution environment, entrypoint, and data resources. Save your draft to persist changes.
-            {validationStatus?.is_validated && (
-              <div style={{ marginTop: "var(--spacing-sm)", color: "#2e7d32" }}>
-                ✅ Your analysis has been validated against representative data and is ready for review.
-              </div>
-            )}
-            {validationStatus?.has_changed && (
-              <div style={{ marginTop: "var(--spacing-sm)", color: "#ed6c02" }}>
-                ⚠️ Your bundle has changed since the last validation. Run validation again to confirm your changes still work.
-              </div>
-            )}
-            {!validationStatus?.last_validation_id && (
-              <div style={{ marginTop: "var(--spacing-sm)", color: "var(--color-text-secondary)" }}>
-                Run validation first to confirm your analysis works against representative data before submitting for review.
-              </div>
-            )}
+            <div style={{ marginTop: "var(--spacing-sm)" }}>
+              Submitting builds the environment and checks the bundle. If either
+              fails it returns to draft with the reason, so you can fix it and
+              resubmit.
+            </div>
           </div>
         </div>
 

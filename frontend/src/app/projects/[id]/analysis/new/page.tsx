@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
+import { interpreterLabel } from "@/lib/interpreters";
 import {
   DataResource,
   ExecutionEnvironment,
@@ -22,6 +23,8 @@ export default function CreateAnalysisPage() {
   const [environments, setEnvironments] = useState<ExecutionEnvironment[]>([]);
   const [name, setName] = useState("");
   const [selectedEnvId, setSelectedEnvId] = useState("");
+  const selectedEnv = environments.find((e) => e.id === selectedEnvId);
+  const availableInterpreters = selectedEnv?.supported_interpreters ?? [];
   const [version, setVersion] = useState("");
   const [description, setDescription] = useState("");
   const [entrypoint, setEntrypoint] = useState("");
@@ -139,7 +142,15 @@ export default function CreateAnalysisPage() {
           <select
             id="analysis-env"
             value={selectedEnvId}
-            onChange={(e) => setSelectedEnvId(e.target.value)}
+            onChange={(e) => {
+              const envId = e.target.value;
+              setSelectedEnvId(envId);
+              const env = environments.find((x) => x.id === envId);
+              const supported = env?.supported_interpreters ?? [];
+              if (supported.length > 0 && !supported.includes(interpreter)) {
+                setInterpreter(supported[0]);
+              }
+            }}
             style={{
               width: "100%",
               padding: "var(--spacing-sm) var(--spacing-md)",
@@ -300,9 +311,11 @@ export default function CreateAnalysisPage() {
               background: "var(--color-bg)",
             }}
           >
-            <option value="python">Python</option>
-            <option value="shell">Shell</option>
-            <option value="r">R</option>
+            {availableInterpreters.map((value) => (
+              <option key={value} value={value}>
+                {interpreterLabel(value)}
+              </option>
+            ))}
           </select>
         </div>
 

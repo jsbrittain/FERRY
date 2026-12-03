@@ -23,14 +23,37 @@ class EnvironmentBuilder(ABC):
 
     @classmethod
     @abstractmethod
-    def get_template_dockerfile(cls) -> Path: ...
+    def get_template_dockerfile(cls) -> Path | None:
+        """Template used for institutional builds, or None when the builder
+        takes its base from the execution environment's own image."""
+
+    def runtime_identity(self, environment) -> str:
+        """Identity of the environment's runtime, mixed into the build cache key.
+
+        The image reference names the runtime version (for example
+        ``ferry/python-3.13:3.13.18``), so replacing a runtime invalidates
+        cached execution images instead of silently reusing images built from
+        its predecessor. A recorded digest is included when present, for
+        deployments that pin a registry image by content.
+        """
+        if environment is None:
+            return ""
+        return ":".join(
+            part
+            for part in (
+                environment.runtime,
+                environment.image_reference,
+                getattr(environment, "runtime_digest", "") or "",
+            )
+            if part
+        )
 
     @abstractmethod
     def build(
         self,
         *,
         bundle_path: Path,
-        dockerfile: Path,
+        dockerfile: Path | None,
         base_image: str,
         image_tag: str,
         timeout: int = 3600,

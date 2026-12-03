@@ -42,7 +42,7 @@ make new-data-resource ID=uk-biobank-serum NAME="UK Biobank Serum Biomarkers" PR
 # Place data files
 cp /path/to/serum.csv resources/uk-biobank-serum/data/
 
-# Add representative data for validation runs (optional)
+# Add representative data for researchers to develop against locally (optional)
 cp /path/to/sample.csv resources/uk-biobank-serum/representative/
 
 # Edit manifest.yaml, SCHEMA.md, DOCUMENTATION.md, and TERMS_OF_USE.md
@@ -102,9 +102,7 @@ change — any analysis code that references the old path will fail.
 
 Analysis code always uses this path regardless of:
 - the provider type (CSV, DuckDB, Parquet, etc.);
-- the deployment model (OrbStack, native Docker);
-- whether the execution is validation (representative data) or governed
-  (production data).
+- the deployment model (Multipass, OrbStack, or native Docker in CI).
 
 ```python
 import pandas as pd
@@ -159,9 +157,11 @@ management occurs within FERRY through the admin API and UI.
 
 Each manifest may also include:
 - **Documentation** — schemas, READMEs, and usage guidance for researchers
-- **Representative datasets** — structurally identical subsets for operational
-  validation (see [Validation in the Researcher
-  Guide](../user-guides/researcher.md#validation))
+- **Representative datasets** — structurally identical subsets, published for
+  researchers to download and develop against locally. The platform never runs
+  them; submission builds and statically checks the bundle instead (see
+  [Submission checks in the Researcher
+  Guide](../user-guides/researcher.md#submission-checks))
 
 #### Registration
 

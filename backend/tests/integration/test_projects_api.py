@@ -485,3 +485,138 @@ class TestProjectMembership:
             f"/api/projects/{project.id}/members/{uuid.uuid4()}"
         )
         assert response.status_code == 404
+
+
+def test_projects_overview_reports_queued_work(
+    client, admin_user, execution_environment
+):
+    """The Projects list gets its counts in one request.
+
+    Fetching them per project made the page's cost grow with every project a
+    researcher joined, and eventually exhausted the connection pool.
+    """
+    first = client.post("/api/projects", json={"name": "Alpha"}).json()
+    second = client.post("/api/projects", json={"name": "Beta"}).json()
+
+    created = client.post(
+        f"/api/projects/{first['id']}/bundles",
+        json={
+            "name": "Draft Analysis",
+            "execution_environment_id": str(execution_environment.id),
+            "version": "1.0.0",
+            "entrypoint": "run.py",
+        },
+    )
+    assert created.status_code == 201
+
+    response = client.get("/api/projects/overview")
+    assert response.status_code == 200
+    by_id = {project["id"]: project for project in response.json()}
+    assert set(by_id) == {first["id"], second["id"]}
+
+    empty = {
+        "draft": 0,
+        "awaiting_approval": 0,
+        "ready": 0,
+        "running": 0,
+        "awaiting_release": 0,
+        "released": 0,
+    }
+    assert by_id[first["id"]]["counts"] == {**empty, "draft": 1}
+    assert by_id[second["id"]]["counts"] == empty
+
+
+def test_projects_overview_counts_executions_and_outputs(
+    client, admin_user, db_session, project, execution_environment
+):
+    from app.models.analysis_bundle import AnalysisBundleStatus
+    from app.models.execution_request import (
+        ExecutionRequest,
+        ExecutionRequestStatus,
+    )
+    from app.models.output_set import OutputSet, OutputSetStatus
+
+    bundle = AnalysisBundle(
+        project_id=project.id,
+        created_by_id=admin_user.id,
+        name="Approved Analysis",
+        source_path=str(uuid.uuid4()),
+        version="1.0.0",
+        entrypoint="run.py",
+        status=AnalysisBundleStatus.APPROVED_FOR_EXECUTION,
+    )
+    db_session.add(bundle)
+    db_session.flush()
+
+    running = ExecutionRequest(
+        project_id=project.id,
+        analysis_bundle_id=bundle.id,
+        name="Running analysis",
+        status=ExecutionRequestStatus.RUNNING,
+        requested_by_id=admin_user.id,
+    )
+    waiting = ExecutionRequest(
+        project_id=project.id,
+        analysis_bundle_id=bundle.id,
+        name="Waiting analysis",
+        status=ExecutionRequestStatus.PENDING,
+        requested_by_id=admin_user.id,
+    )
+    db_session.add_all([running, waiting])
+    db_session.flush()
+    db_session.add_all(
+        [
+            OutputSet(
+                execution_request_id=running.id,
+                status=OutputSetStatus.PENDING_REVIEW,
+            ),
+            OutputSet(
+                execution_request_id=waiting.id,
+                status=OutputSetStatus.RELEASED,
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = client.get("/api/projects/overview")
+    assert response.status_code == 200
+    [overview] = response.json()
+    assert overview["counts"] == {
+        "draft": 0,
+        "awaiting_approval": 0,
+        "ready": 1,
+        "running": 2,
+        "awaiting_release": 1,
+        "released": 1,
+    }
+
+
+def test_upload_empty_file_is_allowed(client, admin_user, execution_environment):
+    """An empty file is legitimate bundle content.
+
+    The single-file endpoint used to reject zero-byte uploads ("File is empty"),
+    while the ZIP importer accepted them — so an empty requirements.txt could
+    only be supplied inside an archive.
+    """
+    project = client.post("/api/projects", json={"name": "Empty File Project"}).json()
+    bundle = client.post(
+        f"/api/projects/{project['id']}/bundles",
+        json={
+            "name": "No Dependencies",
+            "execution_environment_id": str(execution_environment.id),
+            "version": "1.0.0",
+            "entrypoint": "run.py",
+        },
+    ).json()
+
+    response = client.post(
+        f"/api/projects/{project['id']}/bundles/{bundle['id']}/files/single",
+        files={"file": ("requirements.txt", b"", "text/plain")},
+    )
+    assert response.status_code == 200, response.text
+
+    listing = client.get(
+        f"/api/projects/{project['id']}/bundles/{bundle['id']}/files"
+    ).json()
+    entry = next(f for f in listing["files"] if f["path"] == "requirements.txt")
+    assert entry["size"] == 0

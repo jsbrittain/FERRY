@@ -10,6 +10,10 @@ This environment uses Conda (Micromamba 2.8.1) for package management. Packages 
 
 ### Defining dependencies
 
+The bundle's `environment.yml` is **optional**. Without one, the analysis runs
+in the micromamba base environment, which does not include Python — declare
+`python` here if your entry point needs it.
+
 Create an `environment.yml` at the top level of your Analysis Bundle:
 
 ```yaml

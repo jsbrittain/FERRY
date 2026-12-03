@@ -31,7 +31,7 @@ From the homepage, moderators see **Bundles Pending Review** as a quick action. 
    - **Entry point and arguments** — how the analysis is invoked
    - **Build strategy** — Institutional or Custom Build
    - **Uploaded files** — the analysis code
-3. Review the validation results if the researcher ran validation.
+3. A bundle reaches you only after it has been built and has passed its static checks; the checks establish that the analysis assembles, not that it is correct.
 4. Decide the outcome.
 
 ### Approving a bundle

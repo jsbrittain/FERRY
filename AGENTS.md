@@ -20,8 +20,7 @@ backend/         FastAPI: identity model (User, Role, Capability,
                  dataset terms enforcement (resource attach, bundle submit),
                  audit event model (AuditEvent, AuditEventType), audit service,
                  audit query API,
-                 ValidationRequest model, validation API, execution fingerprint,
-                 representative dataset mounting
+                 build-on-submit with static checks and return-to-draft
 frontend/        Next.js + React + TypeScript: login, projects, admin pages,
                  user management UI, project members UI, audit log tab,
                  per-project and per-resource audit views,
@@ -30,9 +29,8 @@ frontend/        Next.js + React + TypeScript: login, projects, admin pages,
                  platform terms interstitial (/terms), terms admin page,
                  dataset terms dialog during resource attach and bundle submit,
                  Bundle Workspace (bundle detail page with file management,
-                 environment selection, resource declaration, validation run,
-                 build status indicator),
-                 validation result display, bundle consistency indicators,
+                 environment selection, resource declaration, build and check
+                 status, bundle consistency indicators),
                  persona-based UI (header shows institutional role)
 execution-environments/      Execution Environment artefacts (base images, manifests,
                               execution contracts, acceptance test suites)
@@ -66,10 +64,9 @@ frontend/e2e/
                      3 execution environment acceptance tests
                      (python-3.13, python-3.14, conda)
   helpers/           Shared auth, network, and environment helpers
-tests/           Unit (375), integration (identity validation, user management,
-                 project membership, audit, terms governance, validation),
-                 smoke,
-                 e2e (canonical workflow, custom build workflow, validation workflow)
+tests/           Unit (465), integration (identity, user management, project
+                 membership, audit, terms governance), smoke,
+                 e2e (canonical workflow, custom build workflow, checks)
 docs/            Architecture (current state), security, API, vision, AI assistance,
                  testing
 ```
@@ -141,6 +138,10 @@ make test          Run unit, integration, and smoke tests
 
 The Makefile delegates all execution-backend-specific operations to `scripts/platform.sh`. Backend-specific logic is never added to public Make targets.
 
+**Multipass is the default target.** `make install` provisions a Multipass VM, and `platform.sh` assumes it when no `.ferry-context` exists. Multipass must be installed on the host before the first installation.
+
+**Native Docker is a CI and test backend, not an installation target.** `make install TARGET=native` exits with an error by design; `make ci` establishes a native execution context on a runner that already provides Docker.
+
 ## Execution abstraction (`scripts/platform.sh`)
 
 `platform.sh` translates platform operations into execution-backend-specific implementations.
@@ -176,7 +177,7 @@ Each execution backend selects its own orchestration identity. This is an implem
 
 | Backend | Orchestration user | Mechanism |
 |---------|-------------------|-----------|
-| native | current host user | direct execution |
+| native | current host user | direct execution (CI and tests only) |
 | orbstack | root | SSH as root |
 | multipass | ferry | `sudo -u ferry` via `multipass exec` |
 | remote | configured SSH user | SSH as user |
@@ -207,7 +208,7 @@ call inside `init-config.sh`.
 `PUBLIC_URL` is the canonical external address of an installation.
 
 - Established during installation by `init-config.sh`.
-- The default is `https://localhost`, which is correct for OrbStack and native Docker.
+- The default is `https://localhost`, which is correct for OrbStack and native Docker (CI). Multipass installations are reached at the VM IP, recorded as `FERRY_REACHABLE_URL` in `.ferry-context`.
 - Execution backends **never** silently mutate `PUBLIC_URL` in `.env`. Administrator configuration is authoritative.
 - Used by the backend for user-facing links (email notifications).
 - Derived at runtime by `bootstrap.sh` into `PUBLIC_URL_HOST` for Caddy configuration.
@@ -322,7 +323,6 @@ Capability vocabulary (defined in `app.models.capability.Capability` enum):
 | `terms.manage` | Publish and manage terms of service |
 | `settings.manage` | View and update platform settings |
 | `audit.read` | Query the audit ledger |
-| `validation.run` | Run validation against representative datasets |
 | `build.customize` | Use Custom Build strategy for analysis bundles |
 | `governance.self_regulate` | Bypass self-moderation prevention |
 
@@ -469,12 +469,11 @@ Terms events record the publication of institutional governance documents and th
 - `platform_terms.accepted`
 - `dataset_terms.accepted`
 
-#### Validation
+#### Bundle Returned
 
-Validation events record the outcome of operational verification runs against representative datasets. These are operational events only — validation does not participate in governance workflows.
+A submission that cannot enter review is returned to the researcher. This is not a rejection: rejection is a moderator's decision about a reviewed analysis; a return is a mechanical outcome of building and checking the artefact.
 
-- `validation.completed`
-- `validation.failed`
+- `bundle.returned` (metadata: `reason` = `build_failed` | `check_failed`, plus `detail`)
 
 ### Policy layer
 
@@ -662,7 +661,7 @@ An HTTP middleware logs each request after completion:
 - **Institutional assets** (Data Resources, Execution Environments) are registered automatically via lifespan startup from YAML manifests.
 - **Researcher artefacts** (Projects, Analysis Bundles, Execution Requests) are created by users through the application. Projects have members (ProjectMembership) in addition to the owner/creator.
 - **Internal system artefacts** (AIBundleReview, BuildRequest, ExecutionImage, OutputSet) are created by background tasks and workers during platform operation.
-- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`.
+- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`, where `dependency_hash` includes the environment's runtime identity (`runtime:image_reference[:digest]`) for institutional and custom builds alike. Environment images are tagged by runtime version (e.g. `ferry/python-3.13:3.13.18`), so replacing a runtime invalidates the images built from its predecessor.
 - **Auth framework** (capabilities, roles, role–capability mappings) is seeded by `auth_framework_seeder.seed_auth_framework()` on first use (idempotent).
 - **Demo workspace** (optional) can be created by `seed-demo` CLI command — a development tool, not application startup logic.
 - **Manifest directories** (`RESOURCE_MANIFEST_DIR`, `ENVIRONMENT_MANIFEST_DIR`) are deployment configuration, not application defaults. Docker Compose sets them for development; production points them elsewhere.
@@ -673,7 +672,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 
 | Persona | Role | Responsibilities |
 |---------|------|------------------|
-| **Researcher** | `researcher` | Create projects, create analysis bundles, run validation, submit for review, request execution |
+| **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
 | **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
@@ -718,13 +717,24 @@ This pattern (a capability that is not part of the standard role template) estab
 
 The platform supports three distinct execution workflows, each with different governance requirements:
 
-#### 1. Validation Workflow
+#### 1. Checks (part of submission)
 
-Researchers run advisory operational checks against representative datasets. No governance is involved — outputs are transient and researcher-visible only.
+There is no separate validation step. Submitting a bundle builds its execution
+environment and then runs a **static check** — it does not execute the analysis.
+The check establishes that the bundle assembles: the entrypoint compiles or the
+workflow parses, dependencies installed, and (for workflows) the containers the
+pipeline resolves match the declared image set.
 
 ```
-DRAFT bundle → Run Validation → Results displayed → (optional) Modify → Re-validate
+DRAFT → submit → build → static check → SUBMITTED (awaiting review)
+                     │
+                     └─ failure → returned to DRAFT with the reason, an email,
+                                  and a bundle.returned audit event
 ```
+
+Approval is only possible once the build is ready and the check has passed.
+Representative datasets are not used by the platform; they are published for
+researchers to download and develop against locally.
 
 #### 2. Build Workflow
 
@@ -840,16 +850,31 @@ make test         # run tests
 - `make playwright` — run acceptance tests through Playwright.  The target
   URL is derived from the standard resolution hierarchy:
   `PLAYWRIGHT_BASE_URL > FERRY_REACHABLE_URL > PUBLIC_URL > https://localhost`
-- `make playwright CMD=e2e/acceptance/researcher.spec.ts` — run researcher persona acceptance test
-- `make playwright CMD=e2e/acceptance/administrator.spec.ts` — run administrator persona acceptance test
-- `make playwright CMD=e2e/acceptance/moderator.spec.ts` — run moderator persona acceptance test
-- `make playwright CMD=e2e/acceptance/maintainer.spec.ts` — run maintainer persona acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts` — run python-3.14 EE acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts` — run python-3.13 EE acceptance test
-- `make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts` — run conda EE acceptance test
+- `npx playwright test e2e/acceptance/researcher.spec.ts` — run a single spec
+  (from `frontend/`; `make playwright` runs the whole suite and takes no argument)
 - `python -m pytest backend/tests/unit -v` — unit tests only (no database required)
 - `python -m pytest backend/tests/integration -v` — integration tests (requires full stack running for non-native targets)
-- `python -m pytest backend/tests/smoke -v` — smoke tests (requires full stack running)
+- `make test-smoke` — smoke tests against the live deployment, run from the host
+  because they exercise the public TLS endpoint
+
+#### Test skips
+
+Do not add skips to the test suite. A skipped test reports success while proving
+nothing, and CI summarises it as "N skipped" without naming what went uncovered.
+
+- Tests **fail** when a prerequisite is missing. Name the prerequisite in the
+  failure message (for example the builder's `SYSBOX_RUNTIME_UNAVAILABLE`, which
+  also says how to fix it).
+- If a suite cannot run in a particular environment, exclude it **explicitly** in
+  that environment's configuration (CI workflow, command line), where the
+  exclusion is visible and reviewable — never with a conditional skip inside the
+  test.
+- Infrastructure a suite depends on (system packages, a running stack, a
+  container runtime) is a prerequisite of the suite, not an optional capability.
+- A host that cannot support a prerequisite (for example a backend run directly
+  under Docker Desktop, which cannot install Sysbox) excludes the affected spec
+  on the command line; the test itself never skips.
+
 
 ### Authentication configuration
 
@@ -872,9 +897,8 @@ createdb ferry_test
 **CI** (from repo root, requires Docker):
 - `make ci` — bootstrap full stack (build, start, seed)
 - `make ci-clean` — tear down all Docker resources and remove `.env`
-- `make playwright` — run canonical workflow e2e test (must be run after `make ci`)
-- `make playwright CMD=e2e/custom-build-workflow.spec.ts` — run custom build workflow e2e test
-- `make playwright CMD=e2e/validation-workflow.spec.ts` — run validation workflow e2e test
+- `make playwright` — run the acceptance suite (after `make ci`)
+- `cd frontend && npx playwright test <spec>` — run a single spec
 
 **Shared bootstrap** (from repo root, requires Docker):
 - `make install` — canonical first-run installation (defaults to Multipass VM).
@@ -925,7 +949,7 @@ Each persona test validates that a specific institutional role can complete its 
 - **Administrator**: create users, publish terms, view audit log
 - **Maintainer**: manage environments, create projects with custom builds, release outputs
 - **Moderator**: review and approve/reject bundles and output sets
-- **Researcher**: create projects, create bundles, run validation, submit for review
+- **Researcher**: create projects, create bundles, submit for review
 
 ```bash
 make playwright CMD=e2e/acceptance/researcher.spec.ts
@@ -981,13 +1005,16 @@ directories are writable without runtime permission workarounds or world-writabl
 
 ### Worker resilience
 
-The worker (`worker/worker/main.py`) runs as a single-threaded infinite polling loop. Three resilience mechanisms are built in:
+The worker (`worker/worker/main.py`) runs as a single-threaded infinite polling loop. Four resilience mechanisms are built in:
 
 - **Database connection backoff**: On connection failure, the worker retries with exponential backoff (1s, 2s, 4s, ..., max 60s). Backoff resets to 1s on successful connection.
 - **Outer catch-all**: Any unexpected exception during polling is logged with a full traceback; the loop continues.
 - **Graceful shutdown**: `SIGTERM` and `SIGINT` are handled. The current iteration completes (including any in-flight build or execution), then the loop exits. In-flight containers are left for Docker to manage.
+- **Interrupted work recovery**: work found `building` (builds) or `running` (executions) at startup was abandoned by a previous process and would otherwise never be retried — the poll loop only selects `PENDING`. It is requeued once (`attempts=1`); a second interruption fails it, returns the bundle to draft (reason, email, `bundle.returned`). Work that outlives its own recorded `timeout_seconds` while the worker stays up is interrupted by the same path. An interrupted cancellation is completed as `cancelled`.
 
-The worker polls `ValidationRequest` (PENDING) first, then `BuildRequest` (PENDING), then `ExecutionRequest` (PENDING), within each poll cycle.
+Both `BuildRequest` and `ExecutionRequest` receive their effective timeout at creation and carry an `attempts` counter; the worker uses the recorded value rather than re-reading the setting, so the builder, executor and recovery sweep agree on one bound.
+
+The worker polls `BuildRequest` (PENDING), then approved bundles ready for auto-execution, then `ExecutionRequest` (PENDING), within each poll cycle. The static check runs inside the build step, after a successful build.
 
 ### Future refactoring — Authentication flow
 

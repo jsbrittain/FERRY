@@ -6,9 +6,7 @@ status: active
 # Institution-specified runtime image. During development, build locally from
 # the Dockerfile in this directory. In production, build and publish to a
 # registry chosen by the institution.
-image_reference: "ferry/python-3.14:latest"
-validation:
-  setup_command: >
-    if [ -f /analysis/requirements.txt ]; then
-      pip install --no-cache-dir -r /analysis/requirements.txt;
-    fi
+#
+# The tag names the runtime version the image provides; bump it when the
+# Dockerfile changes, otherwise cached execution images keep the old runtime.
+image_reference: "ferry/python-3.14:3.14.10"

@@ -2,7 +2,7 @@
 //
 // Verifies the published python-3.13 execution environment honours its
 // execution contract:
-//   - validation installs declared pip dependencies
+//   - the build installs declared pip dependencies
 //   - build produces a runnable execution image
 //   - governed execution succeeds (network disabled)
 //   - expected outputs are produced
@@ -21,6 +21,9 @@ import {
   approveBundle,
   pollBuild,
   approveAndReleaseOutputSetForBundle,
+  researcherContext,
+  submitBundleAsResearcher,
+  uploadBundleZip,
   verifyArchiveContents,
 } from "../helpers/ee-helpers";
 
@@ -48,7 +51,7 @@ print(f"requests {v}")
     "python",
   );
 
-  // === VALIDATION (UI: upload, trigger, wait) ===
+  // === UPLOAD (UI) ===
   await login(page, RESEARCHER_EMAIL, "researcher");
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText(project.name).click();
@@ -66,24 +69,22 @@ print(f"requests {v}")
     mimeType: "application/zip",
     buffer: zipBuffer,
   });
+  // The upload is asynchronous; submitting before it lands builds an empty bundle.
+  await expect(page.getByText("run.py").first()).toBeVisible({
+    timeout: 30_000,
+  });
 
-  await page.getByRole("button", { name: "Run Validation" }).click();
-  await expect(
-    page
-      .locator(".card")
-      .filter({ hasText: "Validation Run" })
-      .getByText(/completed/),
-  ).toBeVisible({ timeout: 180_000 });
-
-  // === SUBMIT (via browser session) & APPROVE (API) ===
+  // === SUBMIT, BUILD AND CHECK ===
+  // Submitting builds the environment and runs the static checks; approval is
+  // only possible once both have succeeded.
   const submitResp = await page.request.post(
     `/api/projects/${project.id}/bundles/${bundleId}/submit`,
   );
   expect(submitResp.ok()).toBeTruthy();
-  await approveBundle(bundleId, project.moderatorEmail);
-
-  // === BUILD (API via browser session: no session conflict) ===
   await pollBuild(project.id, bundleId, page.request);
+
+  // === APPROVE (API) ===
+  await approveBundle(bundleId, project.moderatorEmail);
 
   // === EXECUTION (UI: trigger, wait) ===
   await page.goto(`/projects/${project.id}/analysis/${bundleId}`);
@@ -105,4 +106,27 @@ print(f"requests {v}")
     page.getByRole("link", { name: "Download All" }).click(),
   ]);
   await verifyArchiveContents(download, ["version.json"]);
+
+  // === OPTIONAL DEPENDENCY FILE ===
+  // A bundle without requirements.txt builds against the runtime's pinned
+  // packages. The file used to be mandatory, which forced users to zip an empty
+  // one because single-file uploads rejected zero-byte files.
+  const noDepsName = `Python EE no-deps ${TS}`;
+  const noDeps = await createExecutionBundle(
+    project.id,
+    noDepsName,
+    "python-3.13",
+    "run.py",
+    "python",
+  );
+  await uploadBundleZip(project.id, noDeps.bundleId, [
+    { name: "run.py", content: 'print("no extra dependencies")\n' },
+  ]);
+  await submitBundleAsResearcher(project.id, noDeps.bundleId);
+  const noDepsApi = await researcherContext();
+  try {
+    await pollBuild(project.id, noDeps.bundleId, noDepsApi);
+  } finally {
+    await noDepsApi.dispose();
+  }
 });

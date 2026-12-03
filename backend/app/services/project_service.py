@@ -1,9 +1,13 @@
 import uuid
-from typing import List
+from typing import Dict, List, Sequence
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
 from app.models.audit_event import AuditEventType
+from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
+from app.models.output_set import OutputSet, OutputSetStatus
 from app.models.project import Project
 from app.models.project_membership import ProjectMembership
 from app.models.user import User
@@ -23,6 +27,71 @@ def list_projects(db: Session, user_id: uuid.UUID) -> List[Project]:
         .order_by(Project.name)
         .all()
     )
+
+
+def project_counts(
+    db: Session, project_ids: Sequence[uuid.UUID]
+) -> Dict[uuid.UUID, Dict[str, int]]:
+    """Count the work queued in each project, in three grouped queries.
+
+    The Projects list needs these counts for every project the user belongs to.
+    Fetching them per project costs three requests per project, which grows
+    without bound as a user accumulates projects and saturates the connection
+    pool. Aggregating here keeps the list page's cost independent of project
+    count.
+    """
+    counts: Dict[uuid.UUID, Dict[str, int]] = {
+        project_id: {
+            "draft": 0,
+            "awaiting_approval": 0,
+            "ready": 0,
+            "running": 0,
+            "awaiting_release": 0,
+            "released": 0,
+        }
+        for project_id in project_ids
+    }
+    if not project_ids:
+        return counts
+
+    bundle_keys = {
+        AnalysisBundleStatus.DRAFT: "draft",
+        AnalysisBundleStatus.SUBMITTED: "awaiting_approval",
+        AnalysisBundleStatus.APPROVED_FOR_EXECUTION: "ready",
+    }
+    for project_id, status, total in (
+        db.query(AnalysisBundle.project_id, AnalysisBundle.status, func.count())
+        .filter(AnalysisBundle.project_id.in_(project_ids))
+        .group_by(AnalysisBundle.project_id, AnalysisBundle.status)
+    ):
+        key = bundle_keys.get(status)
+        if key is not None:
+            counts[project_id][key] += total
+
+    for project_id, total in (
+        db.query(ExecutionRequest.project_id, func.count())
+        .filter(
+            ExecutionRequest.project_id.in_(project_ids),
+            ExecutionRequest.status.in_(
+                [ExecutionRequestStatus.PENDING, ExecutionRequestStatus.RUNNING]
+            ),
+        )
+        .group_by(ExecutionRequest.project_id)
+    ):
+        counts[project_id]["running"] += total
+
+    for project_id, status, total in (
+        db.query(ExecutionRequest.project_id, OutputSet.status, func.count())
+        .join(OutputSet, OutputSet.execution_request_id == ExecutionRequest.id)
+        .filter(ExecutionRequest.project_id.in_(project_ids))
+        .group_by(ExecutionRequest.project_id, OutputSet.status)
+    ):
+        if status in (OutputSetStatus.PENDING_REVIEW, OutputSetStatus.APPROVED):
+            counts[project_id]["awaiting_release"] += total
+        elif status is OutputSetStatus.RELEASED:
+            counts[project_id]["released"] += total
+
+    return counts
 
 
 def create_project(db: Session, data: ProjectCreate, owner_id: uuid.UUID) -> Project:

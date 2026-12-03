@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 from app.builders.registry import registry
 from app.models.analysis_bundle import (
     AnalysisBundle,
-    AnalysisBundleBuildStatus,
     BuildStrategy,
 )
 from app.models.build_request import BuildRequest, BuildRequestStatus
 from app.models.execution_image import ExecutionImage
+from app.models.platform_setting import SettingKey
 from app.services.bundle_store import get_bundle_store
+from app.services.platform_settings_service import get_setting_int
 
 logger = logging.getLogger("services.environment_builder_service")
 
@@ -68,18 +69,27 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
     else:
         dependency_hash = builder.dependency_hash(bundle_path)
 
-    cached = get_cached_image(db, bundle.execution_environment_id, dependency_hash)
-    if cached is not None:
-        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
-        bundle.execution_image_id = cached.id
-        db.commit()
-        return None
+    # The runtime is part of the artefact: a runtime replaced under a new
+    # version tag must not reuse execution images built from its predecessor.
+    # Custom builds start FROM the runtime image too, so they are included.
+    identity = builder.runtime_identity(bundle.execution_environment)
+    if identity:
+        dependency_hash = hashlib.sha256(
+            f"{dependency_hash}:{identity}".encode("utf-8")
+        ).hexdigest()
 
+    # Always enqueue: even with a cached image the static check has to run, so
+    # the worker decides between a cached build and a full one.
     build_request = BuildRequest(
         execution_environment_id=bundle.execution_environment_id,
         analysis_bundle_id=bundle.id,
         dependency_hash=dependency_hash,
         builder_type=builder.identifier(),
+        # Recorded on the request so the worker's builder and the worker's
+        # stale-work sweep use the same bound.
+        timeout_seconds=get_setting_int(
+            db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600
+        ),
         status=BuildRequestStatus.PENDING,
     )
     db.add(build_request)

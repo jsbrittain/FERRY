@@ -2,83 +2,65 @@
 
 Deploying FERRY for institutional use.
 
-## Supported installation targets
+## Installation targets
 
-### OrbStack VM (development and evaluation)
+### Multipass VM — evaluation and development (default)
 
-The default installation creates a dedicated Linux virtual machine via OrbStack. This is the recommended path for evaluation and local development because it provides a clean, isolated environment that mirrors production.
+`make install` creates a dedicated Linux VM via Multipass. This is the default
+and the recommended path for evaluation and local development: a clean, isolated
+environment that mirrors production.
 
 The VM contains:
+
 - All FERRY services (frontend, backend, worker, PostgreSQL, Redis)
 - Docker Engine for analysis container execution
+- The Sysbox runtime for the Nextflow workflow class
 - The resource registry (database index of registered assets)
-- A well-known location for institutional data: `/read-only-data`
 
-The OrbStack VM is a **development convenience**, not a production requirement. The same Docker Compose configuration works on any Linux host.
+Install Multipass first (`brew install --cask multipass`, or
+`sudo snap install multipass`), then run `make install`. The VM is a development
+convenience, not a production requirement.
 
-### Native Docker
+`make install TARGET=orbstack` uses an OrbStack VM instead, for hosts that
+already run OrbStack.
 
-For CI environments or when a VM is impractical, FERRY runs directly on the host:
+### Production — SSH installation
+
+Production deployment installs onto a Linux host you provision:
 
 ```bash
-make install TARGET=native
+make deploy        # runs scripts/install.sh on the host
+make deploy-dev    # same, with development seeding (not for production data)
 ```
 
-This uses the host's Docker Engine directly. All services run as regular containers.
+`make deploy` connects with `SSH`, defined by `VM_HOST` (default
+`ferry.local`), `VM_USER` (default `ferry`), and installs into `VM_DIR` (default
+`/opt/ferry`). It records a `remote` execution context so subsequent make
+targets operate on that host.
 
-### Production
+Before deploying:
 
-For production deployment, FERRY runs on a Linux server with Docker Engine. The reference deployment uses:
-- Docker Compose for service orchestration
-- Caddy as the reverse proxy (TLS termination, security headers, request size limits)
-- PostgreSQL for the application database
-- Redis for cache and rate limiting
-- Docker Engine for analysis container execution
+1. Provision an Ubuntu 24.04 host with Docker Engine 24+ and the Compose plugin.
+2. Set `PUBLIC_URL` to the institution's domain before the installer runs.
+3. Provide TLS certificates for that domain (or terminate TLS upstream).
+4. Decide where institutional data lives and mount it read-only.
 
-Production deployment is not automated by `make install`. You will need to:
+The installer provisions the Sysbox runtime, which the Nextflow execution class
+requires for nested containers. Sysbox needs a supported Linux kernel and
+systemd; see `scripts/setup-sysbox.sh`.
 
-1. Provision a Linux server with Docker Engine 24+ and Docker Compose v2.
-2. Clone the repository.
-3. Configure `.env` with production values.
-4. Set up TLS certificates for the public domain.
-5. Configure the reverse proxy.
-6. Run `docker compose up -d`.
+### Native Docker — CI only
 
-The platform handles database migrations automatically on startup.
-
-## Separation of concerns
-
-FERRY distinguishes between two categories of runtime configuration:
-
-### Application configuration (`.env`)
-
-`.env` contains FERRY's own settings: secrets, database credentials, SMTP relay details, the public URL, and application-level toggles. This is the configuration that FERRY needs to run.
-
-`.env` is preserved across installations. It is created once and updated manually when settings change.
-
-### Execution context (`.ferry-context`)
-
-The execution context describes the institutional environment in which FERRY operates — specifically, where authoritative data resources live on the host filesystem.
-
-The context file tells FERRY:
-- Which host directories contain institutional data
-- How those directories should be mounted (read-only) into the platform VM
-- What paths correspond to which resource aliases
-
-The execution context is separate from `.env` because it is deployment-specific. A cloud deployment may mount NFS shares; an on-premise deployment may use local disk. The context file captures this topology without coupling it to application secrets.
-
-This separation means:
-- An operator can update the execution context without touching application secrets
-- The `.env` can be backed up and restored independently of host storage configuration
-- Different deployments (staging, production) can share the same `.env` values but different context files
+Native Docker is not a deployment target. `make install TARGET=native` exits with
+an error by design. `make ci` uses native Docker to bootstrap the stack on CI
+runners that already provide a Docker daemon, and `make ci-clean` tears it down.
 
 ## What the platform needs from the host
-
-FERRY requires:
 
 | Resource | Purpose |
 |----------|---------|
 | Docker Engine | Execute analysis containers |
+| Sysbox runtime | Nested containers for the Nextflow workflow class |
 | Persistent volume | PostgreSQL data directory |
 | Persistent volume | Redis data directory |
 | Persistent volume | Bundle store (uploaded analysis archives) |
@@ -86,7 +68,8 @@ FERRY requires:
 | Host storage | Institutional data resources (read-only mount) |
 | Network | SMTP relay access for email notifications |
 
-All persistent data is managed through Docker volumes. The host paths for institutional data are configured through the deployment context, not through application configuration.
+All persistent application data lives in Docker volumes. Institutional data is
+host storage mounted read-only; FERRY never owns or copies it.
 
 ### Data resource provisioning
 
@@ -105,8 +88,41 @@ four-step workflow:
 The [Data Resources guide](data-resources.md) covers the full workflow and
 helper commands.
 
+## Separation of concerns
+
+### Application configuration (`.env`)
+
+`.env` contains FERRY's own settings: secrets, database credentials, SMTP relay
+details, the public URL, and application-level toggles. It is created once and
+updated manually when settings change, and is preserved across installations.
+
+### Execution context (`.ferry-context`)
+
+`.ferry-context` records how the make targets reach the execution environment:
+the backend (`multipass`, `orbstack`, `remote`, `native`), the VM name or SSH
+host, the directory, and the URL through which the platform is reachable.
+
+It is generated by `make install`, `make deploy` or `make ci`, and read by
+`scripts/platform.sh`. It is disposable execution metadata, not application
+configuration: deleting it changes only how the make targets reach the platform,
+not the platform itself. Secrets and settings live in `.env`.
+
+## Execution environments
+
+Runtime images for the execution environments are built by the installer and
+tagged by the runtime version they provide, for example
+`ferry/python-3.13:3.13.18` and `ferry/nextflow-25.10:25.10.9`. The tag lives in
+the environment's `manifest.yaml`. Bumping it is the institutional act of
+replacing a runtime; the tag is part of the execution-image cache key, so cached
+images are rebuilt instead of silently keeping the old runtime.
+
+To add or upgrade an execution environment, publish a new directory under
+`execution-environments/` (or bump the existing manifest's tag), then rerun
+`scripts/bootstrap.sh` (or `make upgrade` on a deployed host). New environments
+are registered at startup and appear in the catalogue.
+
 ## Next steps
 
 - [Configuration](configuration.md) — environment settings reference
-- [Data Resources](data-resources.md) — managing institutional datasets
 - [Backup & Recovery](backup-and-recovery.md) — protecting institutional state
+- [Data Resources](data-resources.md) — managing institutional datasets

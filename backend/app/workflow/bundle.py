@@ -4,8 +4,16 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
-from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
+from app.models.analysis_bundle import (
+    AnalysisBundle,
+    AnalysisBundleBuildStatus,
+    AnalysisBundleStatus,
+    BundleCheckStatus,
+)
+from app.schemas.analysis_bundle import Interpreter
+from app.services.bundle_store import get_bundle_store
 from app.services.environment_builder_service import ensure_build_request
+from app.services.nextflow_bundle import apply_manifest
 
 logger = logging.getLogger("workflow.bundle")
 
@@ -17,18 +25,37 @@ def submit_bundle(
 ) -> AnalysisBundle:
     if bundle.status != AnalysisBundleStatus.DRAFT:
         raise ValueError(f"Cannot submit bundle in state: {bundle.status.value}")
+
+    if bundle.interpreter == Interpreter.NEXTFLOW.value:
+        # The manifest can arrive with the initial zip or with a later file
+        # upload, so it is read here, when the bundle is complete. Raises
+        # ManifestError (a ValueError) if it is missing or malformed.
+        apply_manifest(bundle, get_bundle_store().get_path(bundle.id))
+
     bundle.status = AnalysisBundleStatus.SUBMITTED
     bundle.submitted_by_id = submitted_by_id
     bundle.submitted_at = datetime.now(timezone.utc)
+    # A resubmission is checked afresh, whatever the previous outcome.
+    bundle.check_status = BundleCheckStatus.NOT_CHECKED
+    bundle.check_log = ""
+    # Build on submit so the researcher learns whether the bundle assembles
+    # before a moderator spends time on it.
+    ensure_build_request(db, bundle)
     return bundle
 
 
 def approve_bundle(db: Session, bundle: AnalysisBundle) -> AnalysisBundle:
     if bundle.status != AnalysisBundleStatus.SUBMITTED:
         raise ValueError(f"Cannot approve bundle in state: {bundle.status.value}")
+    # Approval is a decision about a built, checked artefact. Approving
+    # something that has not assembled would only fail at execution.
+    if bundle.build_status != AnalysisBundleBuildStatus.ENVIRONMENT_READY:
+        raise ValueError(
+            "The analysis environment has not finished building for this bundle."
+        )
+    if bundle.check_status != BundleCheckStatus.PASSED:
+        raise ValueError("This bundle has not passed its checks.")
     bundle.status = AnalysisBundleStatus.APPROVED_FOR_EXECUTION
-    if ensure_build_request(db, bundle) is None:
-        logger.info("Bundle %s approved without build request", bundle.id)
     return bundle
 
 

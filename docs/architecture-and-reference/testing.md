@@ -44,7 +44,7 @@ Key areas:
 - Project membership lifecycle
 - Audit event recording and query
 - Terms governance (publish, accept, enforce)
-- Validation request lifecycle
+- Build-on-submit, static checks and return-to-draft
 
 Integration tests require PostgreSQL + Redis running on localhost with the `ferry_test` database created:
 
@@ -96,7 +96,7 @@ Four persona acceptance tests, one per institutional role. Each validates that a
 
 | Test | Role | What it proves |
 |------|------|----------------|
-| `researcher.spec.ts` | researcher | Can create projects, create bundles, run validation, submit for review |
+| `researcher.spec.ts` | researcher | Can create projects, create bundles, submit for review |
 | `moderator.spec.ts` | moderator | Can review and approve/reject bundles and output sets |
 | `maintainer.spec.ts` | maintainer | Can manage environments, create projects with custom builds, release outputs |
 | `administrator.spec.ts` | admin | Can create users, publish terms, view audit log |
@@ -135,12 +135,13 @@ Three execution environment acceptance tests, one per published environment. Eac
 
 Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
-### Legacy e2e Tests
-
-The following e2e tests continue to run in CI and validate specific feature areas:
+### Feature e2e Tests
 
 - `frontend/e2e/custom-build-workflow.spec.ts` — validates the Custom Build strategy end-to-end
-- `frontend/e2e/validation-workflow.spec.ts` — validates the validation run lifecycle end-to-end
+
+The Nextflow acceptance test (`nextflow-25.10.spec.ts`) is excluded by name on the
+CI command line because GitHub runners cannot initialise `sysbox-fs`; it runs in
+every environment that can.
 
 ## Quick Reference
 
@@ -150,7 +151,7 @@ The following e2e tests continue to run in CI and validate specific feature area
 | `python -m pytest backend/tests/integration -v` | Integration tests | PostgreSQL + Redis + `ferry_test` |
 | `python -m pytest backend/tests/smoke -v` | Smoke tests | Full running stack |
 | `make test` | Unit + integration + smoke (native) | PostgreSQL + Redis + `ferry_test` |
-| `make test-backend` | Full suite (in container via SSH) | OrbStack VM + Docker stack |
+| `make test-backend` | Full suite (in container) | Running installation (Multipass or OrbStack) |
 | `make playwright` | Institutional acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/researcher.spec.ts` | Researcher persona acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/moderator.spec.ts` | Moderator persona acceptance | Full running stack |

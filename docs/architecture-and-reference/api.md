@@ -73,15 +73,6 @@ Outputs are governed as a collection (Output Set), not individually. The Output 
 - `POST /api/admin/output-sets/{id}/release` — release (APPROVED → RELEASED), creates ZIP
 - `GET /api/admin/outputs/{id}` — inspect individual output artefact (admin)
 
-### Validation
-
-Validation runs execute an Analysis Bundle against representative datasets before submission. They use the same execution pipeline as governed execution but produce transient, researcher-visible outputs.
-
-- `POST /api/projects/{project_id}/bundles/{id}/validations` — create a validation request
-- `GET /api/projects/{project_id}/bundles/{id}/validations` — list validation requests for a bundle
-- `GET /api/projects/{project_id}/bundles/{id}/validations/{validation_id}` — get a specific validation request
-- `GET /api/projects/{project_id}/bundles/{id}/validation-status` — get bundle consistency indicator (validated vs changed)
-
 ### Terms of Service
 
 Terms endpoints are unauthenticated (for reading current terms) or require `terms.manage` (for publishing).
@@ -123,6 +114,10 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
   - Supports ordering: `order` (`asc`/`desc`, default `desc`)
   - Returns actor details (display name, email) via join to users table
 
+### Projects Overview
+
+- `GET /api/projects/overview` — every project the caller belongs to with the work queued in it (draft, awaiting approval, ready, running, awaiting release, released), in one request
+
 ### Health
 
 - `GET /api/health` — platform operational status (unauthenticated)
@@ -132,14 +127,13 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
 ## Job Lifecycle
 
 ```
-DRAFT ─→ VALIDATION (advisory, optional)
+DRAFT
   │
-  ↓ (submit)
+  ↓ (submit) — builds the environment, then runs the static check
+  │             failure → back to DRAFT (bundle.returned)
 SUBMITTED
-  ↓ (review/approve)
+  ↓ (review/approve — only once build is ready and checks passed)
 APPROVED_FOR_EXECUTION
-  ↓
-BUILD (automated — ExecutionImage created or cache hit)
   ↓
 Execution Request → PENDING → RUNNING → COMPLETED / FAILED
                                     ↓

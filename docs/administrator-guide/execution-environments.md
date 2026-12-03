@@ -34,17 +34,27 @@ cp execution-environments/python-3.14/Dockerfile execution-environments/my-env/
 # Edit manifest.yaml and Dockerfile to match the new runtime
 ```
 
-### Step 2 — Build and publish the base image (outside FERRY)
+### Step 2 — Build the runtime image
 
-Build the image and push it to a registry accessible to the platform:
+Tag the image by the runtime version it provides; that tag is part of the
+execution-image cache key, so replacing a runtime is an explicit tag change:
 
 ```bash
-docker build -t registry.example.com/ferry/my-env:latest .
-docker push registry.example.com/ferry/my-env:latest
+docker build -t ferry/my-env:1.2.3 .
 ```
 
-The `image_reference` in the manifest must match the published image tag.
-The platform does not build or publish base images — it only references them.
+The shipped environments are built locally by `scripts/bootstrap.sh`, which reads
+`image_reference` from each manifest and tags the result accordingly. A
+deployment that consumes images from a registry publishes the same reference and
+pulls it instead of building:
+
+```bash
+docker build -t registry.example.com/ferry/my-env:1.2.3 .
+docker push registry.example.com/ferry/my-env:1.2.3
+```
+
+Either way, `image_reference` in the manifest must match the tag the host
+actually has, and it must change when the runtime changes.
 
 ### Step 3 — Register with FERRY
 

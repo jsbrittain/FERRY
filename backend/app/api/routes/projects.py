@@ -42,6 +42,7 @@ from app.schemas.analysis_bundle import (
     AnalysisBundleCreate,
     AnalysisBundleRead,
     AnalysisBundleUpdate,
+    Interpreter,
 )
 from app.schemas.data_resource import DataResourceRead
 from app.schemas.execution_request import (
@@ -52,8 +53,10 @@ from app.schemas.output import OutputRead
 from app.schemas.output_set import OutputSetListItem, OutputSetRead
 from app.schemas.project import (
     AddProjectMemberBody,
+    ProjectCountsRead,
     ProjectCreate,
     ProjectMemberRead,
+    ProjectOverviewRead,
     ProjectRead,
 )
 from app.services.ai_review_service import perform_review, request_review
@@ -72,6 +75,7 @@ from app.services.execution_request_service import (
     list_execution_requests,
     request_to_read,
 )
+from app.services.nextflow_bundle import ManifestError, apply_manifest
 from app.services.notification_triggers import trigger_bundle_submitted_notifications
 from app.services.output_set_service import (
     get_output_set_by_execution,
@@ -85,6 +89,7 @@ from app.services.project_service import (
     create_project,
     list_members,
     list_projects,
+    project_counts,
     remove_member,
 )
 from app.services.terms_service import (
@@ -147,10 +152,15 @@ def _bundle_to_read(bundle: AnalysisBundle, build_log: str = "") -> AnalysisBund
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
         parameters=bundle.parameters,
+        images=bundle.images or [],
+        source_repo=bundle.source_repo,
+        source_commit=bundle.source_commit,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
         build_error=bundle.build_error,
         build_log=build_log,
+        check_status=bundle.check_status.value,
+        check_log=bundle.check_log,
         created_at=bundle.created_at,
         updated_at=bundle.updated_at,
         ai_review=ai_review,
@@ -163,6 +173,32 @@ def get_projects(
     current_user: User = Depends(get_current_user),
 ):
     return list_projects(db, user_id=current_user.id)
+
+
+@router.get("/projects/overview", response_model=List[ProjectOverviewRead])
+def get_projects_overview(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Projects with the work queued in each, in a single request.
+
+    Declared before /projects/{project_id} so "overview" is not parsed as a
+    project identifier.
+    """
+    projects = list_projects(db, user_id=current_user.id)
+    counts = project_counts(db, [project.id for project in projects])
+    return [
+        ProjectOverviewRead(
+            id=project.id,
+            name=project.name,
+            description=project.description,
+            owner_id=project.owner_id,
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+            counts=ProjectCountsRead(**counts[project.id]),
+        )
+        for project in projects
+    ]
 
 
 @router.get("/projects/{project_id}", response_model=ProjectRead)
@@ -521,6 +557,22 @@ async def post_project_bundle_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": store_path})
+
+    # A Nextflow bundle must declare its container images. Reading the manifest
+    # here makes the image set reviewable state, and turns a missing or
+    # malformed ferry.yml into an upload error rather than an approval-time one.
+    if bundle.interpreter == Interpreter.NEXTFLOW.value:
+        try:
+            apply_manifest(bundle, store.get_path(bundle.id))
+        except ManifestError as e:
+            store.delete(bundle.id)
+            db.delete(bundle)
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(e),
+            )
+        db.commit()
 
     db.refresh(bundle)
     return _bundle_to_read(bundle)
@@ -902,6 +954,23 @@ def _get_project_bundle(
     return bundle
 
 
+def _refresh_nextflow_manifest(db: Session, bundle: AnalysisBundle) -> None:
+    """Re-read ferry.yml after a bundle's contents change.
+
+    A Nextflow bundle's manifest may arrive with a zip or with a later upload, so
+    the declared image set is refreshed whenever the contents change, and
+    validated again at submission. A missing manifest is not an error here: the
+    bundle may still be being assembled.
+    """
+    if bundle.interpreter != Interpreter.NEXTFLOW.value:
+        return
+    try:
+        apply_manifest(bundle, get_bundle_store().get_path(bundle.id))
+    except ManifestError:
+        return
+    db.commit()
+
+
 @router.get(
     "/projects/{project_id}/bundles/{bundle_id}/files",
 )
@@ -953,6 +1022,7 @@ def post_bundle_files_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
+    _refresh_nextflow_manifest(db, bundle)
     return {"status": "ok"}
 
 
@@ -988,6 +1058,7 @@ def post_bundle_files_import(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
+    _refresh_nextflow_manifest(db, bundle)
     return {"status": "ok"}
 
 
@@ -1013,12 +1084,9 @@ def post_bundle_files_single(
             detail="Filename is required",
         )
 
+    # Empty files are legitimate bundle content (an empty requirements.txt,
+    # __init__.py, .gitkeep); the ZIP importer already accepts them.
     content = file.file.read()
-    if len(content) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="File is empty",
-        )
 
     store = get_bundle_store()
     try:

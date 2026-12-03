@@ -23,8 +23,12 @@ MULTIPASS_DISK="${MULTIPASS_DISK:-60G}"
 
 # Validate that the required runtime is available before any operation.
 if ! command -v multipass &>/dev/null; then
-    echo "ERROR: multipass is not installed." >&2
-    echo "Install it from https://multipass.run or via your package manager." >&2
+    echo "ERROR: Multipass is required but is not installed." >&2
+    echo "" >&2
+    echo "  macOS:  brew install --cask multipass" >&2
+    echo "  Linux:  sudo snap install multipass" >&2
+    echo "" >&2
+    echo "See https://multipass.run for other platforms." >&2
     exit 1
 fi
 

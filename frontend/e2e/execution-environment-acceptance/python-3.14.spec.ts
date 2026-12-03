@@ -2,7 +2,7 @@
 //
 // Verifies the published python-3.14 execution environment honours its
 // execution contract:
-//   - validation installs declared pip dependencies
+//   - the build installs declared pip dependencies
 //   - build produces a runnable execution image
 //   - governed execution succeeds (network disabled)
 //   - expected outputs are produced
@@ -48,7 +48,7 @@ print(f"requests {v}")
     "python",
   );
 
-  // === VALIDATION (UI: upload, trigger, wait) ===
+  // === UPLOAD (UI) ===
   await login(page, RESEARCHER_EMAIL, "researcher");
   await page.getByRole("link", { name: "Projects", exact: true }).click();
   await page.getByText(project.name).click();
@@ -66,24 +66,22 @@ print(f"requests {v}")
     mimeType: "application/zip",
     buffer: zipBuffer,
   });
+  // The upload is asynchronous; submitting before it lands builds an empty bundle.
+  await expect(page.getByText("run.py").first()).toBeVisible({
+    timeout: 30_000,
+  });
 
-  await page.getByRole("button", { name: "Run Validation" }).click();
-  await expect(
-    page
-      .locator(".card")
-      .filter({ hasText: "Validation Run" })
-      .getByText(/completed/),
-  ).toBeVisible({ timeout: 180_000 });
-
-  // === SUBMIT (via browser session) & APPROVE (API) ===
+  // === SUBMIT, BUILD AND CHECK ===
+  // Submitting builds the environment and runs the static checks; approval is
+  // only possible once both have succeeded.
   const submitResp = await page.request.post(
     `/api/projects/${project.id}/bundles/${bundleId}/submit`,
   );
   expect(submitResp.ok()).toBeTruthy();
-  await approveBundle(bundleId, project.moderatorEmail);
-
-  // === BUILD (API via browser session: no session conflict) ===
   await pollBuild(project.id, bundleId, page.request);
+
+  // === APPROVE (API) ===
+  await approveBundle(bundleId, project.moderatorEmail);
 
   // === EXECUTION (UI: trigger, wait) ===
   await page.goto(`/projects/${project.id}/analysis/${bundleId}`);

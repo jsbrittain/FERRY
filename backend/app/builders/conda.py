@@ -51,27 +51,25 @@ class CondaBuilder(EnvironmentBuilder):
         if not dockerfile.exists():
             raise RuntimeError(f"Dockerfile not found: {dockerfile}")
 
+        # The dependency file is optional: without it the analysis uses the
+        # micromamba base environment. The template copies the file
+        # unconditionally, so a minimal empty definition is supplied instead.
         dep_path: Path | None = None
         for name in DEPENDENCY_FILES:
             candidate = bundle_path / name
             if candidate.exists() and candidate.is_file():
                 dep_path = candidate
                 break
-        if dep_path is None:
-            names = " or ".join(DEPENDENCY_FILES)
-            return BuildResult(
-                success=False,
-                build_log=(
-                    f"The selected Conda runtime requires the Analysis Bundle to "
-                    f"include a {names} file. "
-                    f"An empty file is valid if no additional packages are required."
-                ),
-            )
 
         context_dir = Path(tempfile.mkdtemp(prefix="ferry-build-"))
         try:
             shutil.copy2(str(dockerfile), str(context_dir / DOCKERFILE_NAME))
-            shutil.copy2(str(dep_path), str(context_dir / TEMPLATE_DEPENDENCY_NAME))
+            if dep_path is not None:
+                shutil.copy2(str(dep_path), str(context_dir / TEMPLATE_DEPENDENCY_NAME))
+            else:
+                (context_dir / TEMPLATE_DEPENDENCY_NAME).write_text(
+                    "name: base\nchannels:\n  - conda-forge\ndependencies: []\n"
+                )
 
             client = docker.from_env()
             try:
@@ -81,7 +79,13 @@ class CondaBuilder(EnvironmentBuilder):
                 client.images.pull(base_image)
 
             start = time.time()
-            build_log_lines: list[str] = []
+            if dep_path is not None:
+                dependency_note = f"[build] installing packages from {dep_path.name}"
+            else:
+                dependency_note = (
+                    "[build] no environment.yml: using the micromamba base environment"
+                )
+            build_log_lines: list[str] = [dependency_note]
             try:
                 image, log_gen = client.images.build(
                     path=str(context_dir),

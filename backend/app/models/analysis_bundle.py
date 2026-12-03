@@ -35,6 +35,15 @@ class AnalysisBundleBuildStatus(str, enum.Enum):
     ENVIRONMENT_BUILD_FAILED = "environment_build_failed"
 
 
+class BundleCheckStatus(str, enum.Enum):
+    """Result of the static check run after a successful build."""
+
+    NOT_CHECKED = "not_checked"
+    PENDING = "pending"
+    PASSED = "passed"
+    FAILED = "failed"
+
+
 class BuildStrategy(str, enum.Enum):
     INSTITUTIONAL = "institutional"
     CUSTOM = "custom"
@@ -77,6 +86,12 @@ class AnalysisBundle(Base):
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     outputs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     parameters: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Declared container images (Nextflow execution class), parsed from the
+    # bundle's ferry.yml at upload so a reviewer can see exactly what will run
+    # before approving. Empty for other interpreters.
+    images: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    source_repo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_commit: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     build_strategy: Mapped[BuildStrategy] = mapped_column(
         Enum(BuildStrategy, name="build_strategy", values_callable=enum_values),
         nullable=False,
@@ -97,6 +112,18 @@ class AnalysisBundle(Base):
         default=AnalysisBundleBuildStatus.ENVIRONMENT_NOT_BUILT,
     )
     build_error: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Static check outcome. The full output is in the BuildRequest log; this is
+    # what the review queue reads.
+    check_status: Mapped[BundleCheckStatus] = mapped_column(
+        Enum(
+            BundleCheckStatus,
+            name="bundle_check_status",
+            values_callable=enum_values,
+        ),
+        nullable=False,
+        default=BundleCheckStatus.NOT_CHECKED,
+    )
+    check_log: Mapped[str] = mapped_column(Text, nullable=False, default="")
     execution_image_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("execution_images.id"), nullable=True
     )

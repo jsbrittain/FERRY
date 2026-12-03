@@ -15,11 +15,15 @@
 
 ## Minimum Hardware
 
-| Resource | Minimum |
-|----------|---------|
-| vCPUs    | 4       |
-| RAM      | 8 GB    |
-| Storage  | 100 GB  |
+| Resource | Minimum (production) | Local development default |
+|----------|----------------------|---------------------------|
+| vCPUs    | 4                    | 2                         |
+| RAM      | 8 GB                 | 4 GB                      |
+| Storage  | 100 GB               | 60 GB                     |
+
+The Multipass VM created by `make install` uses the local development defaults;
+override them with `MULTIPASS_CPUS`, `MULTIPASS_MEMORY` and `MULTIPASS_DISK`.
+Image builds and the optional AI model are the heavy consumers.
 
 ## Filesystem Layout
 
@@ -284,45 +288,53 @@ The development environment is identical to production: an Ubuntu VM running Doc
 The only host dependencies are:
 
 - Git
-- A VM runtime (OrbStack, Multipass, Lima, VMware, etc.)
+- Multipass (the default VM provider)
 
 No Python, Node.js, or PostgreSQL is ever installed on the host.
 
-### Quickstart (OrbStack)
+### Quickstart (Multipass)
 
-From the repo root:
+Install Multipass first (`brew install --cask multipass` on macOS,
+`sudo snap install multipass` on Linux). From the repo root:
 
 ```bash
 make install
 ```
 
-This creates the OrbStack VM (if needed), mounts the repo into `/opt/ferry`, builds Docker images, starts all services, seeds the admin account and platform terms, and verifies health.
+This creates the VM (if needed), mounts the repo into `/opt/ferry`, builds the
+Docker images, starts all services, seeds the admin account and institutional
+publications, and verifies health.
 
-First run takes ~3 minutes. Subsequent runs are near-instant.
+First run takes ~10 minutes (image builds included). Subsequent runs are faster.
 
-After installation, `make dev` is the normal edit–build–run workflow for contributors.
+After installation, `make dev` is the normal edit–build–run workflow for
+contributors.
 
 ### Individual steps
 
-For debugging or CI:
+For debugging or targeted work:
 
 ```bash
-make install        # full installation (idempotent)
-make dev            # rebuild and restart application services
-make dev-up         # start all services
-make dev-down       # stop all services
-make dev-shell      # interactive VM shell
-make dev-logs       # tail all container logs
+make install        # full installation (idempotent once provisioned)
+make dev            # restart + reseed development data
+make restart        # rebuild and restart services, preserving data
+make start          # start the platform
+make stop           # stop the platform
+make shell          # interactive shell in the VM
+make logs           # tail container logs
 ```
 
 ### Testing
 
 ```bash
-make test           # Run tests on the host (unit + integration + smoke)
-make test-backend   # Run full suite inside the container (requires dev stack)
+make test           # unit (host) + integration, worker and smoke (stack)
+make test-backend   # backend suite inside the container
+make test-execution # worker suite inside the container
+make test-smoke     # smoke tests against the running deployment
+make playwright     # acceptance tests against the running deployment
 ```
 
-Unit tests work anywhere. Integration tests require running services. Smoke tests auto-skip if the full stack isn't available.
+Unit tests need no services. Everything else requires a running installation.
 
 ### Other VM providers
 
@@ -372,7 +384,7 @@ before running `make install`:
 MULTIPASS_CPUS=4 MULTIPASS_MEMORY=8G make install TARGET=multipass
 ```
 
-Individual lifecycle commands work identically to the OrbStack target:
+Individual lifecycle commands work identically on the OrbStack target:
 
 ```bash
 make start    # start services
@@ -399,7 +411,7 @@ make deploy SSH="ssh ferry@vm-ip"
 
 The same runtime specification applies to all targets:
 
-- OrbStack (development)
+- Multipass (development)
 - VMware / Hyper-V / KVM
 - Proxmox
 - OpenStack
@@ -427,5 +439,5 @@ All produced from this runtime specification:
 | `scripts/backup.sh`     | Database and data backup        |
 | `scripts/restore.sh`    | Restore from backup             |
 | `scripts/healthcheck.sh`| Service health check            |
-| `scripts/orbstack.sh`   | OrbStack dev helpers (optional) |
-| `scripts/multipass.sh`  | Multipass dev helpers (optional) |
+| `scripts/orbstack.sh`   | OrbStack dev helpers (alternative VM) |
+| `scripts/multipass.sh`  | Multipass dev helpers (default VM)  |

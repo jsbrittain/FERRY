@@ -240,10 +240,18 @@ class LocalFileSystemBundleStore(BundleStore):
 
     def _validate_zip_entry(self, zi: zipfile.ZipInfo) -> None:
         name = zi.filename
-        cleaned = os.path.normpath(name)
-        if cleaned != name:
+        # Directory entries are written with a trailing slash, which
+        # `os.path.normpath` removes. Compare without it so a directory entry is
+        # not mistaken for a traversal attempt.
+        stripped = name[:-1] if name.endswith("/") else name
+        cleaned = os.path.normpath(stripped)
+        if cleaned != stripped:
             raise ValueError(f"Path traversal detected: {name}")
-        if name.startswith("/") or name.startswith("..") or os.path.isabs(name):
+        if (
+            stripped.startswith("/")
+            or stripped.startswith("..")
+            or os.path.isabs(stripped)
+        ):
             raise ValueError(f"Path traversal detected: {name}")
 
         external_attr = zi.external_attr >> 16

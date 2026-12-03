@@ -1,11 +1,13 @@
+import json
 import logging
 import os
-import shlex
 import signal
+import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -14,14 +16,22 @@ from app.core.config import settings
 from app.core.logging import configure_logging
 from app.db.session import SessionLocal
 from app.execution.base import CancelledError
+from app.execution.command import (
+    build_check_command,
+    build_command,
+    bundle_params_file,
+    container_env,
+)
 from app.execution.docker import DockerExecutor
+from app.execution.profiles import profile_for
 from app.models.analysis_bundle import (
     AnalysisBundle,
     AnalysisBundleBuildStatus,
     AnalysisBundleStatus,
     BuildStrategy,
+    BundleCheckStatus,
 )
-from app.models.audit_event import WORKER_USER_ID, AuditEventType
+from app.models.audit_event import SYSTEM_USER_ID, WORKER_USER_ID, AuditEventType
 from app.schemas.analysis_bundle import Interpreter
 from app.models.build_request import BuildRequest, BuildRequestStatus
 from app.models.execution_environment import ExecutionEnvironment
@@ -30,17 +40,14 @@ from app.models.execution_request import (
     ExecutionRequest,
     ExecutionRequestStatus,
 )
-from app.models.validation_request import (
-    ValidationRequest,
-    ValidationRequestStatus,
-)
 from app.providers.registry import registry
 from app.providers.types import ProviderType
 from app.models.platform_setting import SettingKey
 from app.services.audit_service import create_audit_event
 from app.services.bundle_store import get_bundle_store
 from app.services.execution_request_service import create_execution_request
-from app.services.platform_settings_service import get_setting_bool, get_setting_int
+from app.services.notification_triggers import notify_bundle_returned
+from app.services.platform_settings_service import get_setting_bool
 from app.services.output_set_service import (
     ensure_output_set,
     register_output as register_set_output,
@@ -58,6 +65,10 @@ ANALYSIS_ROOT = (
 DATA_ROOT = Path(settings.data_root)
 POLL_INTERVAL = 5
 BACKOFF_MAX = 60
+# Work that stops reporting progress is interrupted by the worker, not left for
+# a human to find: requeued once, failed on the second interruption.
+MAX_WORK_ATTEMPTS = 2
+RECOVERY_GRACE_SECONDS = 300
 
 _shutdown_requested = False
 
@@ -70,15 +81,6 @@ def _handle_signal(signum, frame):
 
 def _timestamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-
-
-def get_pending_validations(db: Session) -> list[ValidationRequest]:
-    return (
-        db.query(ValidationRequest)
-        .filter(ValidationRequest.status == ValidationRequestStatus.PENDING)
-        .order_by(ValidationRequest.created_at)
-        .all()
-    )
 
 
 def get_pending_builds(db: Session) -> list[BuildRequest]:
@@ -114,21 +116,6 @@ def transition_to(
     logger.info(msg)
 
 
-def validation_transition_to(
-    db: Session,
-    request: ValidationRequest,
-    status: ValidationRequestStatus,
-    reason: str | None = None,
-) -> None:
-    request.status = status
-    db.commit()
-    db.refresh(request)
-    msg = f"Validation {request.id} \u2192 {status.value}"
-    if reason:
-        msg += f" ({reason})"
-    logger.info(msg)
-
-
 def build_transition_to(
     db: Session,
     build: BuildRequest,
@@ -149,43 +136,28 @@ def build_transition_to(
 def resolve_mounts(
     bundle: AnalysisBundle,
     db: Session,
-    representative: bool = False,
 ) -> list[tuple[str, str, bool]]:
     mounts = []
     for dr in bundle.data_resources:
-        if representative:
-            manifest_root = Path(settings.resource_manifest_dir)
-            if not manifest_root.is_dir():
-                return []
-            source_path = manifest_root / dr.identifier / "representative"
-            if not source_path.is_dir():
-                logger.warning(
-                    "No representative data for %s (looked for %s)",
-                    dr.identifier,
-                    source_path,
+        try:
+            provider_type = ProviderType(dr.provider_type)
+        except ValueError:
+            logger.warning("Unknown provider type: %s", dr.provider_type)
+            continue
+        provider = registry.get(provider_type)
+        runtime = provider.prepare_runtime(dr.endpoint)
+        for mount in runtime.mounts:
+            mount_path = Path(mount.source).resolve()
+            data_root_resolved = DATA_ROOT.resolve()
+            if not str(mount_path).startswith(str(data_root_resolved)):
+                raise ValueError(
+                    f"Mount source {mount.source} escapes data root {DATA_ROOT}"
                 )
-                continue
-            mounts.append((str(source_path), f"/data/{dr.alias}", True))
-        else:
-            try:
-                provider_type = ProviderType(dr.provider_type)
-            except ValueError:
-                logger.warning("Unknown provider type: %s", dr.provider_type)
-                continue
-            provider = registry.get(provider_type)
-            runtime = provider.prepare_runtime(dr.endpoint)
-            for mount in runtime.mounts:
-                mount_path = Path(mount.source).resolve()
-                data_root_resolved = DATA_ROOT.resolve()
-                if not str(mount_path).startswith(str(data_root_resolved)):
-                    raise ValueError(
-                        f"Mount source {mount.source} escapes data root {DATA_ROOT}"
-                    )
-                host_source = str(mount_path)
-                target = f"/data/{dr.alias}"
-                if not mount_path.is_dir():
-                    target = os.path.join(target, mount_path.name)
-                mounts.append((host_source, target, mount.read_only))
+            host_source = str(mount_path)
+            target = f"/data/{dr.alias}"
+            if not mount_path.is_dir():
+                target = os.path.join(target, mount_path.name)
+            mounts.append((host_source, target, mount.read_only))
     return mounts
 
 
@@ -220,22 +192,298 @@ def get_bundles_ready_for_execution(db: Session) -> list[AnalysisBundle]:
     additional manual executions using their own user ID.
     """
     worker_executed_subq = (
-        db.query(ExecutionRequest.analysis_bundle_id)
-        .filter(ExecutionRequest.requested_by_id == WORKER_USER_ID)
+        select(ExecutionRequest.analysis_bundle_id)
+        .where(ExecutionRequest.requested_by_id == WORKER_USER_ID)
         .distinct()
-        .subquery()
     )
     return (
         db.query(AnalysisBundle)
         .filter(
             AnalysisBundle.status == AnalysisBundleStatus.APPROVED_FOR_EXECUTION,
-            AnalysisBundle.build_status
-            == AnalysisBundleBuildStatus.ENVIRONMENT_READY,
+            AnalysisBundle.build_status == AnalysisBundleBuildStatus.ENVIRONMENT_READY,
             AnalysisBundle.execution_image_id.isnot(None),
             ~AnalysisBundle.id.in_(worker_executed_subq),
         )
         .all()
     )
+
+
+def _return_bundle_to_draft(
+    db: Session, bundle: AnalysisBundle, *, reason: str, detail: str
+) -> None:
+    """Send a submission back to the researcher when it cannot enter review.
+
+    Not a rejection: rejection is a moderator's decision. Nothing here was
+    reviewed, so the bundle simply returns to draft with the reason attached.
+    """
+    bundle.status = AnalysisBundleStatus.DRAFT
+    db.commit()
+    create_audit_event(
+        db,
+        event_type=AuditEventType.BUNDLE_RETURNED,
+        actor_id=SYSTEM_USER_ID,
+        project_id=bundle.project_id,
+        resource_type="analysis_bundle",
+        resource_id=bundle.id,
+        metadata={"reason": reason, "detail": detail[:1000]},
+    )
+    try:
+        notify_bundle_returned(db, bundle, reason=reason, detail=detail)
+    except Exception:
+        logger.exception("Return notification failed for bundle %s", bundle.id)
+    db.commit()
+    logger.info("Bundle %s returned to draft (%s)", bundle.id, reason)
+
+
+def _compare_resolved_containers(stdout: str, declared: list[str]) -> str | None:
+    """Fail when the workflow resolves containers the bundle does not declare."""
+    try:
+        data = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError):
+        return None
+
+    resolved = {
+        process.get("container")
+        for process in data.get("processes", [])
+        if isinstance(process, dict) and process.get("container")
+    }
+    missing = sorted(resolved - set(declared))
+    if missing:
+        return (
+            "the workflow resolves container images that ferry.yml does not "
+            "declare: " + ", ".join(missing)
+        )
+    return None
+
+
+MAX_CHECK_SECONDS = 600
+
+
+def _run_static_check(
+    db: Session,
+    bundle: AnalysisBundle,
+    env: ExecutionEnvironment,
+    image: str,
+    timeout_seconds: int,
+) -> tuple[bool, str]:
+    """Check that the bundle assembles. Never executes the analysis."""
+    interpreter = Interpreter(bundle.interpreter or "python")
+    analysis_dir = (
+        ANALYSIS_ROOT / bundle.source_path if bundle.source_path else ANALYSIS_ROOT
+    )
+    command = build_check_command(
+        interpreter=interpreter,
+        entrypoint=bundle.entrypoint,
+        params_file=bundle_params_file(analysis_dir),
+    )
+    profile = profile_for(env.runtime)
+    timeout = min(timeout_seconds, MAX_CHECK_SECONDS)
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="ferry-check-") as out:
+            result = DockerExecutor().run(
+                image=image,
+                analysis_dir=analysis_dir,
+                command=command,
+                mounts=[],
+                output_dir=Path(out),
+                timeout=timeout,
+                env=container_env(interpreter),
+                network_enabled=False,
+                runtime=profile.runtime,
+                user=profile.user,
+                pids_limit=profile.pids_limit,
+            )
+    except Exception as e:  # noqa: BLE001 - reported to the researcher
+        return False, f"check could not run: {e}"
+
+    log = "\n".join(
+        part for part in (result.stdout.strip(), result.stderr.strip()) if part
+    )
+    if result.exit_code != 0:
+        return False, log or f"check exited {result.exit_code}"
+
+    if interpreter is Interpreter.NEXTFLOW:
+        problem = _compare_resolved_containers(result.stdout, bundle.images or [])
+        if problem:
+            return False, f"{problem}\n\n{log}".strip()
+    return True, log
+
+
+def _finalise_build(
+    db: Session,
+    build: BuildRequest,
+    bundle: AnalysisBundle,
+    env: ExecutionEnvironment,
+    *,
+    image_reference: str,
+    image_id,
+) -> None:
+    """Record the image, run the static check, then either ready or return."""
+    bundle.execution_image_id = image_id
+    build.execution_image_id = image_id
+    bundle.check_status = BundleCheckStatus.PENDING
+    db.commit()
+
+    passed, check_log = _run_static_check(
+        db, bundle, env, image_reference, build.timeout_seconds
+    )
+    bundle.check_log = check_log
+    bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+    build.log = (
+        f"{build.log}\n\n[check] {'PASSED' if passed else 'FAILED'}\n{check_log}"
+    )
+    db.commit()
+
+    if not passed:
+        bundle.check_status = BundleCheckStatus.FAILED
+        db.commit()
+        _return_bundle_to_draft(db, bundle, reason="check_failed", detail=check_log)
+        build_transition_to(db, build, BuildRequestStatus.COMPLETED, "check failed")
+        return
+
+    bundle.check_status = BundleCheckStatus.PASSED
+    db.commit()
+    build_transition_to(db, build, BuildRequestStatus.COMPLETED)
+
+
+def _append_log(log: str, line: str) -> str:
+    return f"{log}\n{line}" if log else line
+
+
+def _interrupted_reason(*, startup: bool) -> str:
+    if startup:
+        return "the worker restarted while this was running"
+    return "it stopped reporting progress before its timeout elapsed"
+
+
+def _interrupt_build(db: Session, build: BuildRequest, *, startup: bool) -> None:
+    """Requeue a build left running, or fail it when it keeps dying.
+
+    Without this, a build interrupted by a worker restart stays BUILDING
+    forever: the poll loop only selects PENDING work, so nothing retries it and
+    the bundle remains Submitted with no way for the researcher to act.
+    """
+    ts = _timestamp()
+    reason = _interrupted_reason(startup=startup)
+    build.attempts += 1
+    bundle = db.get(AnalysisBundle, build.analysis_bundle_id)
+
+    if build.attempts >= MAX_WORK_ATTEMPTS:
+        detail = (
+            f"Build interrupted ({reason}) for the second time; not retrying. "
+            "Submit the bundle again to retry."
+        )
+        build.log = _append_log(build.log, f"[{ts}] BUILD FAILED: {detail}")
+        if bundle is not None:
+            bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
+            bundle.build_error = detail
+            db.commit()
+            _return_bundle_to_draft(db, bundle, reason="build_failed", detail=detail)
+        build_transition_to(db, build, BuildRequestStatus.FAILED, detail)
+        return
+
+    build.log = _append_log(
+        build.log,
+        f"[{ts}] BUILD INTERRUPTED: {reason}; requeued (attempt {build.attempts + 1})",
+    )
+    if bundle is not None:
+        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_NOT_BUILT
+        bundle.check_status = BundleCheckStatus.NOT_CHECKED
+    db.commit()
+    build_transition_to(db, build, BuildRequestStatus.PENDING, "interrupted; requeued")
+
+
+def _interrupt_execution(
+    db: Session, request: ExecutionRequest, *, startup: bool
+) -> None:
+    """Requeue an execution left running, or fail it when it keeps dying."""
+    ts = _timestamp()
+    reason = _interrupted_reason(startup=startup)
+    request.attempts += 1
+
+    if request.attempts >= MAX_WORK_ATTEMPTS:
+        detail = f"Execution interrupted ({reason}) for the second time; not retrying."
+        request.log = _append_log(request.log, f"[{ts}] EXECUTION FAILED: {detail}")
+        transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
+        return
+
+    request.log = _append_log(
+        request.log,
+        f"[{ts}] EXECUTION INTERRUPTED: {reason}; "
+        f"requeued (attempt {request.attempts + 1})",
+    )
+    transition_to(db, request, ExecutionRequestStatus.PENDING, "interrupted; requeued")
+
+
+def recover_interrupted_work(db: Session) -> None:
+    """Repair work a previous worker process left in progress at startup."""
+    for build in (
+        db.query(BuildRequest)
+        .filter(BuildRequest.status == BuildRequestStatus.BUILDING)
+        .order_by(BuildRequest.created_at)
+        .all()
+    ):
+        logger.warning("Recovering interrupted build %s", build.id)
+        _interrupt_build(db, build, startup=True)
+
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.RUNNING)
+        .order_by(ExecutionRequest.created_at)
+        .all()
+    ):
+        logger.warning("Recovering interrupted execution %s", request.id)
+        _interrupt_execution(db, request, startup=True)
+
+    # A cancellation interrupted mid-flight is still a cancellation.
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.CANCELLING)
+        .all()
+    ):
+        logger.warning("Completing interrupted cancellation %s", request.id)
+        request.log = _append_log(
+            request.log,
+            f"[{_timestamp()}] Cancellation completed after worker restart",
+        )
+        transition_to(db, request, ExecutionRequestStatus.CANCELLED, "worker restarted")
+
+
+def sweep_stale_work(db: Session) -> None:
+    """Interrupt work that outlived its own timeout while the worker stayed up.
+
+    A builder or executor that hangs past its timeout is indistinguishable from
+    one that is merely slow, except by the clock. The bound is the timeout the
+    work was given, plus a grace period.
+    """
+    now = datetime.now(timezone.utc)
+
+    for build in (
+        db.query(BuildRequest)
+        .filter(BuildRequest.status == BuildRequestStatus.BUILDING)
+        .all()
+    ):
+        if build.updated_at is None:
+            continue
+        limit = timedelta(seconds=build.timeout_seconds + RECOVERY_GRACE_SECONDS)
+        if now - build.updated_at > limit:
+            logger.warning("Build %s outlived its timeout; interrupting", build.id)
+            _interrupt_build(db, build, startup=False)
+
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.RUNNING)
+        .all()
+    ):
+        if request.updated_at is None:
+            continue
+        limit = timedelta(seconds=request.timeout_seconds + RECOVERY_GRACE_SECONDS)
+        if now - request.updated_at > limit:
+            logger.warning(
+                "Execution %s outlived its timeout; interrupting", request.id
+            )
+            _interrupt_execution(db, request, startup=False)
 
 
 def process_build(db: Session, build: BuildRequest) -> None:
@@ -271,6 +519,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         build_transition_to(
             db, build, BuildRequestStatus.FAILED, "no builder for runtime"
         )
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=build.log)
         return
 
     bundle_path = get_bundle_store().get_path(bundle.id)
@@ -281,6 +530,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         build_transition_to(
             db, build, BuildRequestStatus.FAILED, "bundle directory not found"
         )
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=build.log)
         return
 
     tag = f"{settings.image_registry_prefix}/{env.runtime}:{build.dependency_hash[:16]}"
@@ -302,16 +552,15 @@ def process_build(db: Session, build: BuildRequest) -> None:
             f"[build] Using cached execution image (id={existing.id})"
         )
         build.log = log
-        bundle.execution_image_id = existing.id
-        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
-        build.execution_image_id = existing.id
-        try:
-            _auto_create_execution_request(db, bundle)
-        except ValueError:
-            logger.warning(
-                "Auto-execution: bundle %s no longer eligible for execution", bundle.id
-            )
-        build_transition_to(db, build, BuildRequestStatus.COMPLETED, "cache hit (race)")
+        db.commit()
+        _finalise_build(
+            db,
+            build,
+            bundle,
+            env,
+            image_reference=existing.image_reference,
+            image_id=existing.id,
+        )
         return
 
     build_start = _timestamp()
@@ -338,7 +587,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
             dockerfile=dockerfile,
             base_image=env.image_reference,
             image_tag=tag,
-            timeout=get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600),
+            timeout=build.timeout_seconds,
         )
     except Exception as e:
         build_end = _timestamp()
@@ -347,6 +596,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         bundle.build_error = str(e)
         db.commit()
         build_transition_to(db, build, BuildRequestStatus.FAILED, str(e))
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=str(e))
         return
 
     build_end = _timestamp()
@@ -360,6 +610,9 @@ def process_build(db: Session, build: BuildRequest) -> None:
         bundle.build_error = result.build_log
         db.commit()
         build_transition_to(db, build, BuildRequestStatus.FAILED, result.build_log)
+        _return_bundle_to_draft(
+            db, bundle, reason="build_failed", detail=result.build_log
+        )
         return
 
     cached = (
@@ -392,16 +645,15 @@ def process_build(db: Session, build: BuildRequest) -> None:
         f"{result.build_log}\n"
         f"[build] Result image: {ref}"
     )
-    bundle.execution_image_id = cached.id
-    bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
-    build.execution_image_id = cached.id
-    try:
-        _auto_create_execution_request(db, bundle)
-    except ValueError:
-        logger.warning(
-            "Auto-execution: bundle %s no longer eligible for execution", bundle.id
-        )
-    build_transition_to(db, build, BuildRequestStatus.COMPLETED)
+    db.commit()
+    _finalise_build(
+        db,
+        build,
+        bundle,
+        env,
+        image_reference=ref,
+        image_id=cached.id,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -546,11 +798,15 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             f"unknown interpreter '{interpreter_str}'",
         )
         return
-    extra = shlex.split(bundle.arguments) if bundle.arguments else []
-    command = [interpreter.executable, f"/analysis/{entrypoint}"] + extra
+    command = build_command(
+        interpreter=interpreter,
+        entrypoint=entrypoint,
+        arguments=bundle.arguments,
+        params_file=bundle_params_file(analysis_dir),
+    )
     output_dir = OUTPUT_ROOT / str(request.id)
     data_mounts = resolve_mounts(bundle, db)
-    timeout = get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600)
+    timeout = request.timeout_seconds
 
     exec_start = _timestamp()
     preamble = (
@@ -573,6 +829,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         mount_remap[settings.resource_manifest_dir] = (
             settings.host_resource_manifest_dir
         )
+    profile = profile_for(env.runtime)
     executor = DockerExecutor(mount_remap=mount_remap)
 
     def cancel_check() -> bool:
@@ -594,8 +851,11 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             mounts=data_mounts,
             output_dir=output_dir,
             timeout=timeout,
-            env={},
+            env=container_env(interpreter),
             network_enabled=False,
+            runtime=profile.runtime,
+            user=profile.user,
+            pids_limit=profile.pids_limit,
             cancel_check=cancel_check,
         )
     except TimeoutError:
@@ -720,296 +980,6 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Validation execution orchestration
-# ---------------------------------------------------------------------------
-
-
-def _emit_validation_event(
-    db: Session,
-    event_type: AuditEventType,
-    request: ValidationRequest,
-    metadata: dict | None = None,
-) -> None:
-    create_audit_event(
-        db,
-        event_type=event_type,
-        actor_id=WORKER_USER_ID,
-        project_id=request.project_id,
-        resource_type="validation_request",
-        resource_id=request.id,
-        metadata=metadata or {},
-    )
-
-
-def process_validation(db: Session, request: ValidationRequest) -> None:
-    ts = _timestamp()
-    bundle = db.get(AnalysisBundle, request.analysis_bundle_id)
-    if bundle is None:
-        request.log = f"[{ts}] VALIDATION FAILED: bundle not found"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "bundle not found"},
-        )
-        validation_transition_to(
-            db, request, ValidationRequestStatus.FAILED, "bundle not found"
-        )
-        return
-
-    if bundle.execution_environment_id is None:
-        request.log = f"[{ts}] VALIDATION FAILED: no execution environment configured"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "no execution environment configured"},
-        )
-        validation_transition_to(
-            db,
-            request,
-            ValidationRequestStatus.FAILED,
-            "no execution environment configured",
-        )
-        return
-
-    env = db.get(ExecutionEnvironment, bundle.execution_environment_id)
-    if env is None:
-        request.log = f"[{ts}] VALIDATION FAILED: environment not found"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "environment not found"},
-        )
-        validation_transition_to(
-            db, request, ValidationRequestStatus.FAILED, "environment not found"
-        )
-        return
-
-    image = (
-        bundle.execution_image.image_reference
-        if bundle.execution_image
-        else env.image_reference
-    )
-    if not image:
-        request.log = f"[{ts}] VALIDATION FAILED: no image reference"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "no image reference"},
-        )
-        validation_transition_to(
-            db, request, ValidationRequestStatus.FAILED, "no image reference"
-        )
-        return
-
-    analysis_dir = (
-        ANALYSIS_ROOT / bundle.source_path if bundle.source_path else ANALYSIS_ROOT
-    )
-    if not analysis_dir.is_dir():
-        request.log = (
-            f"[{ts}] VALIDATION FAILED: analysis directory not found: {analysis_dir}"
-        )
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "analysis directory not found"},
-        )
-        validation_transition_to(
-            db,
-            request,
-            ValidationRequestStatus.FAILED,
-            f"analysis directory not found: {analysis_dir}",
-        )
-        return
-
-    entrypoint = bundle.entrypoint
-    if not entrypoint:
-        request.log = f"[{ts}] VALIDATION FAILED: no entrypoint configured"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "no entrypoint configured"},
-        )
-        validation_transition_to(
-            db, request, ValidationRequestStatus.FAILED, "no entrypoint configured"
-        )
-        return
-
-    interpreter_str = bundle.interpreter or "python"
-    try:
-        interpreter = Interpreter(interpreter_str)
-    except ValueError:
-        request.log = (
-            f"[{_timestamp()}] VALIDATION FAILED: unknown interpreter "
-            f"'{interpreter_str}'"
-        )
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": f"unknown interpreter '{interpreter_str}'"},
-        )
-        validation_transition_to(
-            db,
-            request,
-            ValidationRequestStatus.FAILED,
-            f"unknown interpreter '{interpreter_str}'",
-        )
-        return
-
-    extra = shlex.split(bundle.arguments) if bundle.arguments else []
-    base_command = [interpreter.executable, f"/analysis/{entrypoint}"] + extra
-
-    if env.validation_setup_command:
-        cmd_str = " ".join(shlex.quote(str(c)) for c in base_command)
-        setup = " ".join(env.validation_setup_command.splitlines()).strip()
-        command = [
-            "sh",
-            "-c",
-            f"{setup} && exec {cmd_str}",
-        ]
-    else:
-        command = base_command
-
-    output_dir = OUTPUT_ROOT / "validation" / str(request.id)
-    data_mounts = resolve_mounts(bundle, db, representative=True)
-    timeout = get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600)
-
-    exec_start = _timestamp()
-    preamble = (
-        f"[{exec_start}] VALIDATION STARTED\n"
-        f"[valid] bundle={bundle.name} interpreter={interpreter_str} "
-        f"entrypoint={entrypoint}\n"
-        f"[valid] command={' '.join(command)}\n"
-        f"[valid] image={image}\n"
-        f"[valid] timeout={timeout}s"
-    )
-    request.log = preamble
-    db.commit()
-
-    validation_transition_to(db, request, ValidationRequestStatus.RUNNING)
-
-    mount_remap = {}
-    if settings.host_data_root:
-        mount_remap[settings.data_root] = settings.host_data_root
-    if settings.host_resource_manifest_dir:
-        mount_remap[settings.resource_manifest_dir] = (
-            settings.host_resource_manifest_dir
-        )
-    executor = DockerExecutor(mount_remap=mount_remap)
-
-    try:
-        result = executor.run(
-            image=image,
-            analysis_dir=analysis_dir,
-            command=command,
-            mounts=data_mounts,
-            output_dir=output_dir,
-            timeout=timeout,
-            env={"HOME": "/work"},
-            network_enabled=True,
-        )
-    except TimeoutError:
-        exec_end = _timestamp()
-        request.log = (
-            f"{preamble}\n"
-            f"[{exec_end}] VALIDATION TIMED OUT after {timeout}s\n"
-            f"[valid] No output captured \u2014 container was terminated"
-        )
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": "timeout"},
-        )
-        validation_transition_to(db, request, ValidationRequestStatus.FAILED, "timeout")
-        return
-    except Exception as e:
-        exec_end = _timestamp()
-        request.log = f"{preamble}\n[{exec_end}] VALIDATION FAILED: {e}"
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": str(e)},
-        )
-        validation_transition_to(db, request, ValidationRequestStatus.FAILED, str(e))
-        return
-
-    exit_code = result.exit_code
-    stderr = result.stderr
-    log_body = ""
-    if result.stdout:
-        log_body += f"[valid] stdout:\n{result.stdout.rstrip()}\n"
-    if result.stderr:
-        log_body += f"[valid] stderr:\n{result.stderr.rstrip()}\n"
-
-    exec_end = _timestamp()
-
-    if exit_code != 0:
-        logger.error("Validation failed (exit %s): %s", exit_code, stderr or "")
-        request.log = (
-            f"{preamble}\n"
-            f"[{exec_end}] VALIDATION FAILED (exit code {exit_code})\n"
-            f"{log_body}"
-        )
-        db.commit()
-        _emit_validation_event(
-            db,
-            AuditEventType.VALIDATION_FAILED,
-            request,
-            {"failure_reason": f"exit code {exit_code}"},
-        )
-        validation_transition_to(
-            db,
-            request,
-            ValidationRequestStatus.FAILED,
-            f"exit code {exit_code}",
-        )
-        return
-
-    output_files = []
-    if output_dir.is_dir():
-        for root, dirs, files in os.walk(output_dir):
-            for fname in files:
-                fpath = os.path.join(root, fname)
-                relative = os.path.relpath(fpath, output_dir)
-                output_files.append(
-                    {"filename": relative, "size": os.path.getsize(fpath)}
-                )
-
-    request.output_files = output_files
-    request.log = (
-        f"{preamble}\n"
-        f"[{exec_end}] VALIDATION COMPLETED (exit code 0)\n"
-        f"{log_body}"
-        f"[valid] Output files: {len(output_files)}"
-    )
-    db.commit()
-    _emit_validation_event(
-        db,
-        AuditEventType.VALIDATION_COMPLETED,
-        request,
-        {"output_count": len(output_files)},
-    )
-    validation_transition_to(db, request, ValidationRequestStatus.COMPLETED)
-
-
-# ---------------------------------------------------------------------------
 # Main loop
 # ---------------------------------------------------------------------------
 
@@ -1017,12 +987,12 @@ def process_validation(db: Session, request: ValidationRequest) -> None:
 def main():
     logger.info("Worker starting")
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
-    (OUTPUT_ROOT / "validation").mkdir(parents=True, exist_ok=True)
 
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
     backoff = 1
+    recovered = False
 
     while not _shutdown_requested:
         try:
@@ -1035,15 +1005,13 @@ def main():
             continue
 
         try:
-            pending_validations = get_pending_validations(db)
-            for v in pending_validations:
-                if _shutdown_requested:
-                    break
-                logger.info("Processing validation %s: %s", v.id, v.name)
-                process_validation(db, v)
+            if not recovered:
+                # The first successful connection is the moment this process can
+                # see the work its predecessor left behind.
+                recover_interrupted_work(db)
+                recovered = True
 
-            if _shutdown_requested:
-                continue
+            sweep_stale_work(db)
 
             pending_builds = get_pending_builds(db)
             for build in pending_builds:

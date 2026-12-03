@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
 
+    # Database connection pool. Sized for the ASGI threadpool, not SQLAlchemy's
+    # defaults. The pool timeout is short on purpose: an exhausted pool should
+    # fail in seconds with a 503, not stall every request for half a minute.
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_timeout: int = 5
+
     secret_key: str
 
     public_url: str = "https://localhost"
@@ -77,6 +84,9 @@ class Settings(BaseSettings):
     execution_mem_limit: str = "4g"
     execution_cpu_limit: float = 2.0
     execution_pids_limit: int = 256
+    # Workflow execution (Nextflow) runs a daemon plus one container per task.
+    # Measured: ~92 baseline PIDs + ~28 per task container.
+    execution_workflow_pids_limit: int = 2048
     max_output_size_mb: int = 1024
 
     email_enabled: bool = False

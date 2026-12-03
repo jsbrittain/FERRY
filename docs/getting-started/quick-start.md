@@ -7,7 +7,11 @@ This tutorial walks through the complete lifecycle of an analysis: from installa
 ## Before you begin
 
 1. [Install FERRY](installation.md).
-2. Verify the platform is running and accessible at `https://localhost`.
+2. Verify the platform is running and accessible at the address in `.ferry-context` (the Multipass VM's IP, `https://<vm-ip>`):
+
+   ```bash
+   sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context
+   ```
 3. Ensure at least one data resource is registered. The [Data Resources
    administrator guide](../administrator-guide/data-resources.md) covers the
    full workflow. For evaluation, the `demo-surveillance` resource is
@@ -22,9 +26,9 @@ This creates three accounts and prints their credentials. You will need all thre
 
 ## Step 1 — Log in as the Researcher
 
-Open `https://localhost` in your browser and log in with the **Researcher** credentials printed by `make seed-demo`.
+Open the address from `.ferry-context` in your browser and log in with the **Researcher** credentials printed by `make seed-demo`.
 
-The Researcher is the person who creates analyses. A researcher does not have the authority to approve bundles, release outputs, or manage the platform — they can create projects, build analysis bundles, run validation, and submit work for review.
+The Researcher is the person who creates analyses. A researcher does not have the authority to approve bundles, release outputs, or manage the platform — they can create projects, build analysis bundles, and submit work for review.
 
 When you log in, the homepage displays quick actions relevant to a researcher: **Create Project** and **View Bundles**. This is the responsibility-oriented UI — what you see depends on your role.
 
@@ -66,29 +70,21 @@ Upload the example analysis files. You can use an analysis template from `exampl
 
 Configure the entry point, interpreter, and CLI arguments. The bundle workspace saves your progress automatically.
 
-## Step 6 — Run Validation (Advisory)
-
-Before submitting for review, you can run an operational **Validation** check.
-
-Validation executes your bundle against **representative datasets** — structurally identical to the governed data but containing no sensitive information. It answers one question: *does the analysis code execute successfully?*
-
-Click **Run Validation** in the bundle workspace. The worker polls for pending validation requests, launches an isolated container, runs your analysis against representative data, and reports the results.
-
-Validation is advisory. You can submit without validating. But if validation succeeds, you have confidence the analysis will run in production.
-
-A **Validated** indicator appears on the bundle to record this check. If you modify the bundle after validation, the indicator changes to warn that the bundle has changed.
-
-## Step 7 — Submit for Review
+## Step 6 — Submit for Review
 
 When you are ready, click **Submit for Review**.
 
 Submission transitions the bundle from **DRAFT** to **SUBMITTED** status. No further edits are permitted — the bundle is now an immutable artefact awaiting institutional governance.
 
-Submission triggers a **Build**. The worker processes the bundle: if the build strategy is Institutional, it uses the curated template for the selected execution environment; if Custom Build, it uses the Dockerfile in your bundle. The resulting Execution Image is cached for reuse.
+Submission triggers a **Build** and then a **static check**. If the build strategy is Institutional, the worker uses the curated template for the selected execution environment; if Custom Build, it uses the Dockerfile in your bundle. The resulting Execution Image is cached for reuse.
+
+The static check confirms the bundle *assembles* — your entry point compiles, or your Nextflow workflow parses and only declares images it resolves. It never executes the analysis.
+
+If the build or the check fails, the bundle returns to **DRAFT** with the reason attached and you receive an email. Nothing was reviewed, so nothing was rejected: fix the problem and submit again.
 
 Submitting also sends an email notification to project members with review capability, alerting them that a bundle is waiting.
 
-## Step 8 — Log in as the Moderator
+## Step 7 — Log in as the Moderator
 
 Log out of the Researcher account and log in with the **Moderator** credentials.
 
@@ -96,9 +92,9 @@ The Moderator is the person who governs what enters and leaves the institution. 
 
 The homepage now shows different quick actions: review-related tasks take priority.
 
-## Step 9 — Review and Approve the Bundle
+## Step 8 — Review and Approve the Bundle
 
-Navigate to the project and find the submitted bundle under **Bundles Pending Review**.
+Navigate to the project and find the submitted bundle under **Bundles Pending Review**. A bundle only appears as approvable once its build is ready and its checks have passed; before that the queue shows *Awaiting build* or *Awaiting checks*.
 
 Inspect the bundle details: the declared execution environment, the data resources it requests, the entry point, and the build strategy. The bundle is immutable at this point — what you see is exactly what will execute.
 
@@ -106,7 +102,7 @@ Click **Approve** to transition the bundle to **APPROVED_FOR_EXECUTION** status.
 
 You may also **Reject** a bundle (with a reason) or **Supersede** it (when a newer version replaces an older approved one).
 
-## Step 10 — Log in as the Researcher and Request Execution
+## Step 9 — Log in as the Researcher and Request Execution
 
 Log out of the Moderator and log back in as the **Researcher**.
 
@@ -122,7 +118,7 @@ The execution status progresses: **PENDING → RUNNING → COMPLETED** (or FAILE
 
 After completion, an **Output Set** is created in **PENDING_REVIEW** status. The researcher cannot access the outputs yet — they must pass governance first.
 
-## Step 11 — Review and Approve the Output Set
+## Step 10 — Review and Approve the Output Set
 
 Log in as the **Moderator** again.
 
@@ -130,7 +126,7 @@ Navigate to the **Output Sets Pending Review** section. You can inspect individu
 
 Click **Approve** to transition the Output Set to **APPROVED** status. This is the second governance gate: *these outputs are safe to release*.
 
-## Step 12 — Release the Output
+## Step 11 — Release the Output
 
 Still as the Moderator (or as a Maintainer, who has additional release capability), click **Release**.
 

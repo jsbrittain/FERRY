@@ -377,8 +377,8 @@ export default function AdminSettingsPage() {
               marginBottom: "var(--spacing-md)",
             }}
           >
-            The maximum time a validation, build or execution task may run before
-            it is automatically terminated.
+            The maximum time a build or execution task may run before it is
+            automatically terminated.
           </p>
           <MaxDurationInput
             settings={settings}

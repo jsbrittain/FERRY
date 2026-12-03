@@ -22,11 +22,14 @@ class ExecutionEnvironment(Base):
     image_reference: Mapped[str] = mapped_column(
         String(255), nullable=False, default=""
     )
+    # Digest of the built runtime image, recorded after the environment image is
+    # built. Part of the dependency cache key: a runtime rebuilt under the same
+    # tag must invalidate cached execution images. Empty when not recorded.
+    runtime_digest: Mapped[str] = mapped_column(
+        String(255), nullable=False, default="", server_default=""
+    )
     definition_path: Mapped[str | None] = mapped_column(
         String(255), nullable=True, default=None
-    )
-    validation_setup_command: Mapped[str | None] = mapped_column(
-        Text, nullable=True, default=None
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

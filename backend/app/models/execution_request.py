@@ -53,6 +53,11 @@ class ExecutionRequest(Base):
         nullable=False,
         default=ExecutionRequestStatus.PENDING,
     )
+    # How many times this execution has been started. An interrupted execution
+    # is requeued once; a second interruption fails it rather than looping.
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     log: Mapped[str] = mapped_column(Text, nullable=False, default="")
     requested_by_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
