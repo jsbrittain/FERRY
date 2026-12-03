@@ -46,6 +46,13 @@ already visible to the scheduler: a task requesting more than the job allows is
 rejected with "requirement exceeds available memory" rather than being
 OOM-killed mid-run. No separate budget needs to be injected.
 
+FERRY sets `NXF_OPTS=-XX:MaxRAMPercentage=25.0` on the launcher. The Nextflow
+JVM, the inner Docker daemon and every task container share one cgroup, so the
+launcher is bounded to a quarter of the job's memory. This leaves the measured
+600–700 MB runtime baseline and the task containers room to work. Do not unset
+`NXF_OPTS`: without it the JVM may size its heap from guest RAM instead of the
+job's cgroup.
+
 The runtime itself costs roughly 600–700 MB before any task runs. A job whose
 cap is below that fails before the pipeline starts.
 

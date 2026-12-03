@@ -82,8 +82,12 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 |----------|---------|-------------|
 | `execution_mem_limit` | `4g` | Maximum memory per analysis container |
 | `execution_cpu_limit` | `2.0` | Maximum CPU cores per analysis container |
-| `execution_pids_limit` | `256` | Maximum process count per analysis container |
-| `max_output_size_mb` | `1024` | Maximum total output size before the execution is terminated |
+| `execution_pids_limit` | `256` | Maximum process count per standard analysis container |
+| `execution_workflow_pids_limit` | `2048` | Maximum process count for the workflow (Nextflow) class, including nested task containers |
+| `max_output_size_mb` | `1024` | Maximum total size of output harvested after execution; the harvest fails if exceeded. It does not terminate a running job. |
+
+Captured stdout and stderr are truncated at 1 MiB per stream. The truncation is
+recorded in the execution log.
 
 ### Logging
 

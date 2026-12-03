@@ -46,6 +46,10 @@ Only these must be installed on the host:
 - Docker Compose plugin
 - Git
 - curl
+- Sysbox container runtime
+
+The platform installer provides Sysbox, but it remains a host-level dependency:
+it is required by the workflow (Nextflow) execution class for nested containers.
 
 Everything else runs in containers. The host never runs Python, Node.js, or PostgreSQL directly.
 
@@ -375,7 +379,7 @@ BuildKit, and optionally Ollama simultaneously:
 |----------|---------|--------|
 | vCPUs | 2 | BuildKit parallelises layers; pip uses multiple cores |
 | RAM | 4 GB | Comfortable headroom for full stack plus builds |
-| Disk | 20 GB | Docker images and build cache require significant space |
+| Disk | 60 GB | Docker images and build cache require significant space |
 
 These defaults can be overridden by setting environment variables
 before running `make install`:

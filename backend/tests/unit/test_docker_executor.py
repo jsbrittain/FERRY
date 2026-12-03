@@ -1,9 +1,48 @@
+import io
+import tarfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from docker.errors import DockerException
 
+from app.execution import docker as docker_module
 from app.execution.docker import DockerExecutor
-from app.execution.util import parse_exit_code
+from app.execution.util import parse_exit_code, read_capped_stream
+
+
+def _tar_bytes(entries: list[tuple[str, str]]) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, content in entries:
+            data = content.encode()
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def _executor():
+    client = MagicMock()
+    client.images.get.return_value = MagicMock()
+    container = MagicMock()
+    container.status = "exited"
+    container.wait.return_value = 0
+    container.logs.return_value = b""
+    client.containers.create.return_value = container
+    return DockerExecutor(client=client), client, container
+
+
+def _run(executor: DockerExecutor, output_dir: Path):
+    return executor.run(
+        image="test:latest",
+        analysis_dir=Path("/tmp"),
+        command=["python", "run.py"],
+        mounts=[],
+        output_dir=output_dir,
+        timeout=60,
+        env={},
+    )
 
 
 class TestParseExitCode:
@@ -163,3 +202,256 @@ class TestDockerExecutorHardening:
         volumes = mock_client.containers.create.call_args.kwargs["volumes"]
         assert "/data/source.csv" in volumes
         assert volumes["/data/source.csv"]["mode"] == "ro"
+
+
+class TestCappedStream:
+    def test_returns_full_text_under_limit(self):
+        text, truncated = read_capped_stream(iter([b"hello ", b"world"]), 100)
+        assert text == "hello world"
+        assert truncated is False
+
+    def test_truncates_at_limit(self):
+        text, truncated = read_capped_stream(iter([b"abc", b"def"]), 5)
+        assert text == "abcde"
+        assert truncated is True
+
+    def test_accepts_bytes_and_none(self):
+        assert read_capped_stream(b"hello", 100) == ("hello", False)
+        assert read_capped_stream(None, 100) == ("", False)
+
+    def test_closes_the_stream(self):
+        class Closeable:
+            def __init__(self):
+                self.chunks = iter([b"hello"])
+                self.closed = False
+
+            def __iter__(self):
+                return self.chunks
+
+            def close(self):
+                self.closed = True
+
+        stream = Closeable()
+        assert read_capped_stream(stream, 100) == ("hello", False)
+        assert stream.closed is True
+
+
+class TestOutputExtraction:
+    def _output(self, tmp_path: Path) -> Path:
+        return tmp_path / "request"
+
+    def test_extracts_regular_files_atomically(self, tmp_path: Path):
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        payload = _tar_bytes(
+            [
+                ("output/a.txt", "alpha"),
+                ("output/nested/b.txt", "beta"),
+            ]
+        )
+
+        executor._extract_archive(iter([payload]), output)
+
+        assert (output / "a.txt").read_text() == "alpha"
+        assert (output / "nested" / "b.txt").read_text() == "beta"
+        assert not (output / "output").exists()
+        assert not (tmp_path / ".request.partial").exists()
+
+    def test_extract_output_reads_the_docker_archive(self, tmp_path: Path):
+        executor = DockerExecutor(client=MagicMock())
+        container = MagicMock()
+        container.get_archive.return_value = (
+            iter([_tar_bytes([("output/result.csv", "a,b\n1,2\n")])]),
+            None,
+        )
+        output = self._output(tmp_path)
+
+        executor._extract_output(container, output)
+
+        container.get_archive.assert_called_once_with("/output")
+        assert (output / "result.csv").read_text() == "a,b\n1,2\n"
+
+    def test_rejects_path_traversal(self, tmp_path: Path):
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        payload = _tar_bytes([("output/../evil.txt", "bad")])
+
+        with pytest.raises(ValueError, match="Path traversal"):
+            executor._extract_archive(iter([payload]), output)
+
+        assert not (tmp_path / "evil.txt").exists()
+        assert not output.exists()
+        assert not (tmp_path / ".request.partial").exists()
+
+    @pytest.mark.parametrize("entry_type", [tarfile.SYMTYPE, tarfile.LNKTYPE])
+    def test_rejects_links(self, tmp_path: Path, entry_type):
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            info = tarfile.TarInfo(name="output/link")
+            info.type = entry_type
+            info.linkname = "/etc/passwd"
+            tar.addfile(info)
+
+        with pytest.raises(ValueError, match="Symlink"):
+            executor._extract_archive(iter([buf.getvalue()]), output)
+
+        assert not output.exists()
+        assert not (tmp_path / ".request.partial").exists()
+
+    def test_rejects_unsupported_entry_types(self, tmp_path: Path):
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            info = tarfile.TarInfo(name="output/fifo")
+            info.type = tarfile.FIFOTYPE
+            tar.addfile(info)
+
+        with pytest.raises(ValueError, match="Unsupported entry type"):
+            executor._extract_archive(iter([buf.getvalue()]), output)
+
+        assert not output.exists()
+
+    def test_rejects_oversized_archive(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(docker_module, "MAX_EXTRACT_SIZE", 3)
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        payload = _tar_bytes([("output/large.txt", "abcd")])
+
+        with pytest.raises(ValueError, match="maximum size"):
+            executor._extract_archive(iter([payload]), output)
+
+        assert not output.exists()
+        assert not (tmp_path / ".request.partial").exists()
+
+    def test_rejects_excessive_member_count(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(docker_module, "MAX_OUTPUT_MEMBERS", 1)
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        payload = _tar_bytes(
+            [
+                ("output/a.txt", "a"),
+                ("output/b.txt", "b"),
+            ]
+        )
+
+        with pytest.raises(ValueError, match="member count"):
+            executor._extract_archive(iter([payload]), output)
+
+        assert not output.exists()
+        assert not (tmp_path / ".request.partial").exists()
+
+    def test_skips_the_archive_root_directory(self, tmp_path: Path):
+        executor = DockerExecutor(client=MagicMock())
+        output = self._output(tmp_path)
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tar:
+            root = tarfile.TarInfo(name="output")
+            root.type = tarfile.DIRTYPE
+            tar.addfile(root)
+            data = b"result"
+            info = tarfile.TarInfo(name="output/result.txt")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+
+        executor._extract_archive(iter([buf.getvalue()]), output)
+
+        assert not (output / "output").exists()
+        assert (output / "result.txt").read_bytes() == b"result"
+
+
+class TestContainerLifecycle:
+    def test_create_passes_log_rotation(self, tmp_path: Path):
+        executor, client, _ = _executor()
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            _run(executor, tmp_path / "out")
+
+        log_config = client.containers.create.call_args.kwargs["log_config"]
+        assert log_config.type == "json-file"
+        assert log_config.config["max-size"] == "10m"
+        assert log_config.config["max-file"] == "3"
+
+    def test_container_removed_when_injection_fails(self, tmp_path: Path):
+        executor, _, container = _executor()
+        with patch.object(executor, "_put_directory", side_effect=RuntimeError("bad")):
+            with pytest.raises(RuntimeError, match="bad"):
+                _run(executor, tmp_path / "out")
+
+        container.remove.assert_called_once_with(force=True)
+
+    def test_container_removed_when_start_fails(self, tmp_path: Path):
+        executor, _, container = _executor()
+        container.start.side_effect = RuntimeError("start failed")
+        with patch.object(executor, "_put_directory"):
+            with pytest.raises(RuntimeError, match="start failed"):
+                _run(executor, tmp_path / "out")
+
+        container.remove.assert_called_once_with(force=True)
+
+    def test_container_removed_when_extraction_fails(self, tmp_path: Path):
+        executor, _, container = _executor()
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output", side_effect=ValueError("bad")),
+        ):
+            with pytest.raises(ValueError, match="bad"):
+                _run(executor, tmp_path / "out")
+
+        container.remove.assert_called_once_with(force=True)
+
+    def test_container_removed_when_log_capture_fails(self, tmp_path: Path):
+        executor, _, container = _executor()
+        container.logs.side_effect = RuntimeError("logs failed")
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            with pytest.raises(RuntimeError, match="logs failed"):
+                _run(executor, tmp_path / "out")
+
+        container.remove.assert_called_once_with(force=True)
+
+    def test_timeout_still_removes_container(self, tmp_path: Path):
+        executor, _, container = _executor()
+        container.stop.side_effect = DockerException("stop failed")
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_poll_container", side_effect=TimeoutError()),
+        ):
+            with pytest.raises(TimeoutError):
+                _run(executor, tmp_path / "out")
+
+        container.stop.assert_called_once()
+        container.remove.assert_called_once_with(force=True)
+
+    def test_removal_failure_does_not_fail_a_successful_run(self, tmp_path: Path):
+        executor, _, container = _executor()
+        container.remove.side_effect = DockerException("remove failed")
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            result = _run(executor, tmp_path / "out")
+
+        assert result.exit_code == 0
+        container.remove.assert_called_once_with(force=True)
+
+    def test_logs_are_truncated(self, tmp_path: Path, monkeypatch):
+        monkeypatch.setattr(docker_module, "MAX_CAPTURED_LOG_BYTES", 5)
+        executor, _, container = _executor()
+        container.logs.side_effect = [b"abcdef", b"ghijkl"]
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            result = _run(executor, tmp_path / "out")
+
+        assert "abcde" in result.stdout
+        assert "stdout truncated at 5 bytes" in result.stdout
+        assert "ghijk" in result.stderr
+        assert "stderr truncated at 5 bytes" in result.stderr

@@ -125,13 +125,14 @@ This is a system test covering frontend, backend, database, worker, Docker execu
 
 ### Tier 3 — Execution Environment Acceptance
 
-Three execution environment acceptance tests, one per published environment. Each verifies that the environment honours its execution contract.
+Four execution environment acceptance tests, one per published environment. Each verifies that the environment honours its execution contract.
 
 | Test | Environment | What it proves |
 |------|-------------|----------------|
 | `python-3.13.spec.ts` | Python 3.13 | Can install pip dependencies, build image, execute, produce outputs |
 | `python-3.14.spec.ts` | Python 3.14 | Can install pip dependencies, build image, execute, produce outputs |
 | `conda.spec.ts` | Conda | Can install conda dependencies, build image, execute, produce outputs |
+| `nextflow-25.10.spec.ts` | Nextflow 25.10 | Can preload declared images, run a nested workflow, and produce outputs |
 
 Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
@@ -160,3 +161,4 @@ every environment that can.
 | `make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts` | Python 3.14 EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts` | Python 3.13 EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts` | Conda EE acceptance | Full running stack |
+| `make playwright CMD=e2e/execution-environment-acceptance/nextflow-25.10.spec.ts` | Nextflow EE acceptance | Full running stack with Sysbox |

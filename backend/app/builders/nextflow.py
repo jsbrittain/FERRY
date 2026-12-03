@@ -23,8 +23,10 @@ from pathlib import Path
 
 import docker
 from docker.errors import DockerException, ImageNotFound
+from docker.types import LogConfig
 
 from app.builders.base import BuildResult, EnvironmentBuilder
+from app.execution.util import truncation_note
 from app.services.nextflow_bundle import (
     ManifestError,
     declared_containers,
@@ -34,6 +36,11 @@ from app.services.nextflow_bundle import (
 logger = logging.getLogger("builders.nextflow")
 
 READY_MARKER = "FERRY_COMMIT_READY"
+MAX_BUILD_LOG_BYTES = 1024 * 1024
+BUILD_LOG_CONFIG = LogConfig(
+    type="json-file",
+    config={"max-size": "10m", "max-file": "3"},
+)
 
 # Images are pulled inside the build container, which needs egress. Execution
 # never does; that asymmetry is the point.
@@ -173,6 +180,9 @@ class NextflowBuilder(EnvironmentBuilder):
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 pids_limit=2048,
+                # The build log is captured into the database; bound Docker's
+                # own log file as well as the copy FERRY keeps.
+                log_config=BUILD_LOG_CONFIG,
             )
 
             if not self._wait_for_marker(container, timeout=timeout):
@@ -262,9 +272,22 @@ class NextflowBuilder(EnvironmentBuilder):
     @staticmethod
     def _container_logs(container) -> str:
         try:
-            return (container.logs() or b"").decode(errors="replace")
+            # Deliberately non-streaming: the build container may still be
+            # running, and a log stream would follow it until exit instead of
+            # returning the logs produced so far. The container's Docker log
+            # is bounded by BUILD_LOG_CONFIG, so this read is bounded too.
+            raw = container.logs() or b""
         except DockerException:  # pragma: no cover - daemon race
             return ""
+
+        if isinstance(raw, str):
+            raw = raw.encode()
+        truncated = len(raw) > MAX_BUILD_LOG_BYTES
+        text = raw[:MAX_BUILD_LOG_BYTES].decode(errors="replace")
+        if not truncated:
+            return text
+        note = truncation_note("build log", MAX_BUILD_LOG_BYTES)
+        return f"{text.rstrip()}\n{note}\n" if text else f"{note}\n"
 
     @staticmethod
     def _failed(log_lines: list[str], started: float) -> BuildResult:

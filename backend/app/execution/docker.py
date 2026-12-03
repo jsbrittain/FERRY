@@ -1,22 +1,72 @@
 import io
+import logging
 import os
+import shutil
 import tarfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import docker
-from docker.errors import ImageNotFound
+from docker.errors import DockerException, ImageNotFound, NotFound
+from docker.types import LogConfig
 
 from app.core.config import settings
 from app.execution.base import CancelledError, ExecutionResult, Executor
-from app.execution.util import parse_exit_code
+from app.execution.util import parse_exit_code, read_capped_stream, truncation_note
+
+logger = logging.getLogger("execution.docker")
 
 NONROOT_USER = "nobody"
 WORKDIR = "/work"
 ANALYSIS_TARGET = "/analysis"
 OUTPUT_TARGET = "/output"
 MAX_EXTRACT_SIZE = settings.max_output_size_mb * 1024 * 1024
+MAX_OUTPUT_MEMBERS = 100_000
+MAX_CAPTURED_LOG_BYTES = 1024 * 1024
+EXECUTION_LOG_CONFIG = LogConfig(
+    type="json-file",
+    config={"max-size": "10m", "max-file": "3"},
+)
+
+
+class _ChunkReader:
+    """File-like adapter over a Docker chunk generator.
+
+    ``container.get_archive`` yields chunks rather than returning a seekable
+    file. ``tarfile`` in stream mode only needs ``read``, so this adapter
+    avoids buffering the whole archive in memory.
+    """
+
+    def __init__(self, chunks: Iterable[bytes]):
+        self._chunks = iter(chunks)
+        self._buffer = b""
+        self._closed = False
+
+    def read(self, size: int = -1) -> bytes:
+        if self._closed:
+            return b""
+        if size < 0:
+            parts = [self._buffer, *self._chunks]
+            self._buffer = b""
+            return b"".join(bytes(part) for part in parts)
+
+        while len(self._buffer) < size:
+            try:
+                chunk = next(self._chunks)
+            except StopIteration:
+                break
+            self._buffer += bytes(chunk)
+
+        result = self._buffer[:size]
+        self._buffer = self._buffer[size:]
+        return result
+
+    def close(self) -> None:
+        self._closed = True
+        close = getattr(self._chunks, "close", None)
+        if callable(close):
+            close()
 
 
 class DockerExecutor(Executor):
@@ -56,8 +106,6 @@ class DockerExecutor(Executor):
             self._client.images.get(image)
         except ImageNotFound:
             self._client.images.pull(image)
-
-        output_dir.mkdir(parents=True, exist_ok=True)
 
         volume_bindings = {}
         for source, target, read_only in mounts:
@@ -101,41 +149,35 @@ class DockerExecutor(Executor):
             mem_limit=settings.execution_mem_limit,
             nano_cpus=int(settings.execution_cpu_limit * 1e9),
             pids_limit=pids_limit or settings.execution_pids_limit,
+            # Docker's default json-file driver has no size ceiling. A chatty
+            # job would otherwise fill the guest disk during the run.
+            log_config=EXECUTION_LOG_CONFIG,
             **create_kwargs,
         )
 
         try:
             self._put_directory(container, analysis_dir, ANALYSIS_TARGET)
             container.start()
-        except Exception:
-            # A failure between create and start would otherwise leak the
-            # container (seen when the image lacks /analysis).
-            container.remove(force=True)
-            raise
 
-        try:
-            exit_code = self._poll_container(container, timeout, cancel_check)
-        except TimeoutError:
-            container.stop()
-            container.remove()
-            raise
-        except CancelledError:
-            container.stop()
-            container.remove()
-            raise
+            try:
+                exit_code = self._poll_container(container, timeout, cancel_check)
+            except (TimeoutError, CancelledError):
+                self._stop_container(container)
+                raise
 
-        stdout = (container.logs(stdout=True, stderr=False) or b"").decode()
-        stderr = (container.logs(stdout=False, stderr=True) or b"").decode()
+            stdout = self._capture_log(container, stdout=True)
+            stderr = self._capture_log(container, stdout=False)
+            self._extract_output(container, output_dir)
 
-        self._extract_output(container, output_dir)
-
-        container.remove()
-
-        return ExecutionResult(
-            exit_code=exit_code,
-            stdout=stdout,
-            stderr=stderr,
-        )
+            return ExecutionResult(
+                exit_code=exit_code,
+                stdout=stdout,
+                stderr=stderr,
+            )
+        finally:
+            # Every container created here is owned by this call, including
+            # when injection, start, polling, log capture or harvest fails.
+            self._remove_container(container)
 
     @staticmethod
     def _poll_container(
@@ -159,6 +201,38 @@ class DockerExecutor(Executor):
                 raise CancelledError("Execution cancelled administratively")
 
             time.sleep(DockerExecutor.POLL_INTERVAL)
+
+    @staticmethod
+    def _capture_log(container, *, stdout: bool) -> str:
+        text, truncated = read_capped_stream(
+            container.logs(stream=True, stdout=stdout, stderr=not stdout),
+            MAX_CAPTURED_LOG_BYTES,
+        )
+        if not truncated:
+            return text
+        label = "stdout" if stdout else "stderr"
+        note = truncation_note(label, MAX_CAPTURED_LOG_BYTES)
+        return f"{text.rstrip()}\n{note}\n" if text else f"{note}\n"
+
+    @staticmethod
+    def _stop_container(container) -> None:
+        try:
+            container.stop()
+        except DockerException:
+            # Removal below is force-based; a failed graceful stop must not
+            # mask the timeout or cancellation that caused it.
+            logger.warning("could not stop execution container", exc_info=True)
+
+    @staticmethod
+    def _remove_container(container) -> None:
+        try:
+            container.remove(force=True)
+        except NotFound:
+            return
+        except DockerException:
+            # A successful analysis is still valid even if cleanup failed.
+            # Stage 1 GC will reclaim the container if it is left behind.
+            logger.warning("could not remove execution container", exc_info=True)
 
     def _put_directory(self, container, source_dir: Path, target: str) -> None:
         buf = io.BytesIO()
@@ -193,28 +267,80 @@ class DockerExecutor(Executor):
 
     def _extract_output(self, container, output_dir: Path) -> None:
         archive, _ = container.get_archive(OUTPUT_TARGET)
-        buf = io.BytesIO()
-        for chunk in archive:
-            buf.write(chunk)
-        buf.seek(0)
-        with tarfile.open(fileobj=buf, mode="r") as tar:
-            prefix = OUTPUT_TARGET.strip("/") + "/"
-            total_size = 0
-            for member in tar.getmembers():
-                member.name = (
-                    member.name[len(prefix) :]
-                    if member.name.startswith(prefix)
-                    else member.name
-                )
-                resolved = (output_dir / member.name).resolve()
-                if not str(resolved).startswith(str(output_dir.resolve())):
-                    raise ValueError(f"Path traversal in output archive: {member.name}")
-                if member.issym() or member.islnk():
-                    raise ValueError(f"Symlink in output archive: {member.name}")
-                total_size += member.size
-                if total_size > MAX_EXTRACT_SIZE:
-                    raise ValueError(
-                        f"Output archive exceeds maximum size of "
-                        f"{MAX_EXTRACT_SIZE} bytes"
+        self._extract_archive(archive, output_dir)
+
+    def _extract_archive(self, chunks: Iterable[bytes], output_dir: Path) -> None:
+        """Validate and extract a Docker output archive.
+
+        Extraction is streamed into a staging directory and promoted only on
+        success. A failed archive leaves neither partial output nor a
+        half-populated output directory behind.
+        """
+        staging = output_dir.parent / f".{output_dir.name}.partial"
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True, exist_ok=True)
+        reader = _ChunkReader(chunks)
+        root = staging.resolve()
+        output_root = OUTPUT_TARGET.strip("/")
+        prefix = output_root + "/"
+        total_size = 0
+        member_count = 0
+
+        try:
+            with tarfile.open(fileobj=reader, mode="r|") as tar:
+                for member in tar:
+                    name = (
+                        member.name[len(prefix) :]
+                        if member.name.startswith(prefix)
+                        else member.name
                     )
-            tar.extractall(path=str(output_dir))
+                    while name.startswith("./"):
+                        name = name[2:]
+                    if not name or name == "." or name == output_root:
+                        continue
+
+                    member_count += 1
+                    if member_count > MAX_OUTPUT_MEMBERS:
+                        raise ValueError(
+                            "Output archive exceeds maximum member count of "
+                            f"{MAX_OUTPUT_MEMBERS}"
+                        )
+
+                    resolved = (staging / name).resolve()
+                    if not resolved.is_relative_to(root):
+                        raise ValueError(
+                            f"Path traversal in output archive: {member.name}"
+                        )
+                    if member.issym() or member.islnk():
+                        raise ValueError(f"Symlink in output archive: {member.name}")
+                    if not (member.isfile() or member.isdir()):
+                        raise ValueError(
+                            f"Unsupported entry type in output archive: {member.name}"
+                        )
+
+                    if member.isfile():
+                        total_size += member.size
+                        if total_size > MAX_EXTRACT_SIZE:
+                            raise ValueError(
+                                "Output archive exceeds maximum size of "
+                                f"{MAX_EXTRACT_SIZE} bytes"
+                            )
+
+                    # The managed user is the only owner; never let archive
+                    # metadata choose permissions or ownership.
+                    member.name = name
+                    member.mode &= 0o777
+                    member.uid = os.getuid()
+                    member.gid = os.getgid()
+                    member.uname = ""
+                    member.gname = ""
+                    tar.extract(member, path=str(staging))
+
+            if output_dir.exists():
+                shutil.rmtree(output_dir)
+            staging.rename(output_dir)
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        finally:
+            reader.close()

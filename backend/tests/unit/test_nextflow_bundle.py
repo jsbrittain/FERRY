@@ -264,3 +264,102 @@ class TestApplyManifest:
 
         with pytest.raises(ManifestError):
             apply_manifest(SimpleNamespace(), tmp_path)
+
+
+class TestBuildLogCapture:
+    def test_caps_captured_build_logs(self, monkeypatch):
+        from app.builders import nextflow as nextflow_module
+
+        monkeypatch.setattr(nextflow_module, "MAX_BUILD_LOG_BYTES", 5)
+
+        class FakeContainer:
+            def __init__(self):
+                self.stream = None
+
+            def logs(self, stream=False):
+                self.stream = stream
+                return b"abcdefghijkl"
+
+        container = FakeContainer()
+        text = NextflowBuilder._container_logs(container)
+        assert "abcde" in text
+        assert "build log truncated at 5 bytes" in text
+        # A streaming read would follow a live build container until it exits.
+        assert container.stream is False
+
+    def test_returns_full_build_log_under_limit(self):
+        class FakeContainer:
+            def logs(self, stream=False):
+                return b"complete"
+
+        assert NextflowBuilder._container_logs(FakeContainer()) == "complete"
+
+
+class TestBuildContainerConfiguration:
+    def test_build_container_has_log_rotation(self, tmp_path: Path, monkeypatch):
+        class FakeImages:
+            def get(self, name):
+                return object()
+
+        class FakeApi:
+            def __init__(self):
+                self.commits = []
+
+            def commit(self, **kwargs):
+                self.commits.append(kwargs)
+
+        class FakeContainer:
+            id = "build-container"
+            status = "running"
+
+            def __init__(self):
+                self.removed = False
+
+            def reload(self):
+                pass
+
+            def logs(self, stream=False):
+                payload = b"== pull image\nFERRY_COMMIT_READY\n"
+                return iter([payload]) if stream else payload
+
+            def remove(self, force=False):
+                self.removed = True
+
+        class FakeContainers:
+            def __init__(self):
+                self.kwargs = None
+                self.container = FakeContainer()
+
+            def run(self, image, **kwargs):
+                self.kwargs = kwargs
+                return self.container
+
+        class FakeClient:
+            def __init__(self):
+                self.images = FakeImages()
+                self.api = FakeApi()
+                self.containers = FakeContainers()
+
+            def info(self):
+                return {"Runtimes": {"runc": {}, "sysbox-runc": {}}}
+
+        client = FakeClient()
+        monkeypatch.setattr(
+            "app.builders.nextflow.docker.from_env", lambda **kwargs: client
+        )
+        (tmp_path / "ferry.yml").write_text(MANIFEST)
+        (tmp_path / "nextflow.config").write_text(CONFIG)
+
+        result = NextflowBuilder().build(
+            bundle_path=tmp_path,
+            dockerfile=None,
+            base_image="ferry/nextflow-25.10:latest",
+            image_tag="ferry/builds/nextflow-25.10:test",
+        )
+
+        assert result.success is True
+        log_config = client.containers.kwargs["log_config"]
+        assert log_config.type == "json-file"
+        assert log_config.config["max-size"] == "10m"
+        assert log_config.config["max-file"] == "3"
+        assert client.containers.container.removed is True
