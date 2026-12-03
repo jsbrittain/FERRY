@@ -7,6 +7,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
@@ -191,10 +192,9 @@ def get_bundles_ready_for_execution(db: Session) -> list[AnalysisBundle]:
     additional manual executions using their own user ID.
     """
     worker_executed_subq = (
-        db.query(ExecutionRequest.analysis_bundle_id)
-        .filter(ExecutionRequest.requested_by_id == WORKER_USER_ID)
+        select(ExecutionRequest.analysis_bundle_id)
+        .where(ExecutionRequest.requested_by_id == WORKER_USER_ID)
         .distinct()
-        .subquery()
     )
     return (
         db.query(AnalysisBundle)
