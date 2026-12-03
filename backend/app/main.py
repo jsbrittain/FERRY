@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 from app.api.routes.admin import router as admin_router
@@ -159,6 +160,19 @@ def value_error_handler(request: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(
         status_code=422,
         content={"detail": "Invalid request."},
+    )
+
+
+@app.exception_handler(PoolTimeoutError)
+def pool_timeout_handler(request: Request, exc: PoolTimeoutError) -> JSONResponse:
+    # Fail fast and say so. The alternative is every request waiting out the
+    # pool timeout while the platform appears merely slow.
+    logger.warning(
+        "Database connection pool exhausted on %s %s", request.method, request.url.path
+    )
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "The platform is busy. Please try again."},
     )
 
 
