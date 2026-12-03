@@ -2,7 +2,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from app.models.analysis_bundle import AnalysisBundle
+from app.models.analysis_bundle import AnalysisBundle, BuildStrategy
 from app.models.build_request import BuildRequestStatus
 from app.models.execution_environment import ExecutionEnvironment
 from app.services.environment_builder_service import (
@@ -139,3 +139,57 @@ class TestEnsureBuildRequest:
         bundle = _make_bundle(runtime="unknown-1.0")
         result = ensure_build_request(MagicMock(), bundle)
         assert result is None
+
+
+class TestRuntimeIdentityInCacheKey:
+    """Replacing a runtime must invalidate the images built from its predecessor.
+
+    Environment images are tagged by version (ferry/python-3.13:3.13.18), so the
+    tag changing is the signal that the runtime changed. Without the identity in
+    the key, a bundle whose requirements were untouched keeps executing on the
+    old image.
+    """
+
+    @patch("app.services.environment_builder_service.get_bundle_store")
+    def test_institutional_build_key_changes_with_runtime_tag(self, mock_get_store):
+        import tempfile
+
+        bundle_dir = Path(tempfile.mkdtemp())
+        (bundle_dir / "requirements.txt").write_text("numpy")
+        mock_get_store.return_value.get_path.return_value = bundle_dir
+
+        def build_with_tag(tag):
+            db = MagicMock()
+            db.query.return_value.filter.return_value.first.return_value = None
+            bundle = _make_bundle(runtime="python-3.13")
+            bundle.build_strategy = BuildStrategy.INSTITUTIONAL
+            bundle.execution_environment.image_reference = tag
+            return ensure_build_request(db, bundle)
+
+        first = build_with_tag("ferry/python-3.13:3.13.18")
+        same = build_with_tag("ferry/python-3.13:3.13.18")
+        newer = build_with_tag("ferry/python-3.13:3.13.19")
+
+        assert first.dependency_hash == same.dependency_hash
+        assert first.dependency_hash != newer.dependency_hash
+
+    @patch("app.services.environment_builder_service.get_bundle_store")
+    def test_custom_build_key_changes_with_runtime_tag(self, mock_get_store):
+        import tempfile
+
+        bundle_dir = Path(tempfile.mkdtemp())
+        (bundle_dir / "Dockerfile").write_text("ARG BASE_IMAGE\nFROM ${BASE_IMAGE}\n")
+        mock_get_store.return_value.get_path.return_value = bundle_dir
+
+        def build_with_tag(tag):
+            db = MagicMock()
+            db.query.return_value.filter.return_value.first.return_value = None
+            bundle = _make_bundle(runtime="python-3.13")
+            bundle.build_strategy = BuildStrategy.CUSTOM
+            bundle.execution_environment.image_reference = tag
+            return ensure_build_request(db, bundle)
+
+        first = build_with_tag("ferry/python-3.13:3.13.18")
+        newer = build_with_tag("ferry/python-3.13:3.13.19")
+
+        assert first.dependency_hash != newer.dependency_hash

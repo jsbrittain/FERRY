@@ -115,10 +115,37 @@ echo "Building application images..."
 docker compose --env-file ./.env --env-file ./.ferry-compose.env build
 
 echo "Building analysis container images..."
+# The image tag is the runtime version and lives in the environment's manifest;
+# it is not derived here. A rebuilt runtime must carry a new tag, because the
+# tag is part of the execution-image cache key.
+_context_sha() {
+    (
+        cd "$1" &&
+            find . -type f ! -name '*.md' ! -name 'manifest.yaml' -print0 |
+            sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16
+    )
+}
+
 for dir in "$REPO_ROOT"/execution-environments/*/; do
-    tag="ferry/$(basename "$dir"):latest"
+    manifest="$dir/manifest.yaml"
+    tag="$(sed -n 's/^image_reference:[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "$manifest" | head -1)"
+    if [ -z "$tag" ]; then
+        echo "ERROR: no image_reference in $manifest" >&2
+        exit 1
+    fi
+
+    sha="$(_context_sha "$dir")"
+    previous="$(docker image inspect --format '{{ index .Config.Labels "ferry.context-sha" }}' "$tag" 2>/dev/null || true)"
+    if [ "$previous" = "<no value>" ]; then
+        previous=""
+    fi
+    if [ -n "$previous" ] && [ "$previous" != "$sha" ]; then
+        echo "  WARNING: $tag already exists with different content ($previous -> $sha)."
+        echo "           Bump image_reference in $manifest if this is a new runtime."
+    fi
+
     echo "  Building $tag..."
-    docker build -t "$tag" "$dir"
+    docker build --label "ferry.context-sha=$sha" -t "$tag" "$dir"
 done
 
 ###############################################################################

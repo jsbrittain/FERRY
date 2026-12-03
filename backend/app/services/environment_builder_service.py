@@ -68,13 +68,15 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
         dependency_hash = _compute_custom_hash(bundle_path, builder)
     else:
         dependency_hash = builder.dependency_hash(bundle_path)
-        # The runtime is part of the artefact: a rebuilt runtime under the same
-        # tag must not reuse execution images built from the previous one.
-        identity = builder.runtime_identity(bundle.execution_environment)
-        if identity:
-            dependency_hash = hashlib.sha256(
-                f"{dependency_hash}:{identity}".encode("utf-8")
-            ).hexdigest()
+
+    # The runtime is part of the artefact: a runtime replaced under a new
+    # version tag must not reuse execution images built from its predecessor.
+    # Custom builds start FROM the runtime image too, so they are included.
+    identity = builder.runtime_identity(bundle.execution_environment)
+    if identity:
+        dependency_hash = hashlib.sha256(
+            f"{dependency_hash}:{identity}".encode("utf-8")
+        ).hexdigest()
 
     # Always enqueue: even with a cached image the static check has to run, so
     # the worker decides between a cached build and a full one.

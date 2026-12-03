@@ -6,4 +6,7 @@ status: active
 # Institution-specified runtime image. During development, build locally from
 # the Dockerfile in this directory. In production, build and publish to a
 # registry chosen by the institution.
-image_reference: "ferry/conda:latest"
+#
+# The tag names the runtime version the image provides; bump it when the
+# Dockerfile changes, otherwise cached execution images keep the old runtime.
+image_reference: "ferry/conda:2.8.1"

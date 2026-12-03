@@ -28,13 +28,25 @@ class EnvironmentBuilder(ABC):
         takes its base from the execution environment's own image."""
 
     def runtime_identity(self, environment) -> str:
-        """Content identity of the environment's runtime.
+        """Identity of the environment's runtime, mixed into the build cache key.
 
-        Mixed into the build cache key by the caller. Empty when the base image
-        does not define the environment (for Python, dependencies live in the
-        bundle, so the bundle hash is the whole key).
+        The image reference names the runtime version (for example
+        ``ferry/python-3.13:3.13.18``), so replacing a runtime invalidates
+        cached execution images instead of silently reusing images built from
+        its predecessor. A recorded digest is included when present, for
+        deployments that pin a registry image by content.
         """
-        return ""
+        if environment is None:
+            return ""
+        return ":".join(
+            part
+            for part in (
+                environment.runtime,
+                environment.image_reference,
+                getattr(environment, "runtime_digest", "") or "",
+            )
+            if part
+        )
 
     @abstractmethod
     def build(

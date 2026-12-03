@@ -4,12 +4,16 @@ Pre-installed packages for data analysis.
 
 | Package | Version |
 |---------|---------|
-| Python | 3.14 |
-| numpy | 2.2.0 |
-| pandas | 2.2.3 |
-| python-dateutil | 2.9.0 |
-| pytz | 2024.2 |
-| six | 1.17.0 |
-| tzdata | 2024.2 |
+| Python | 3.14.10 |
+| numpy | 2.5.5 |
+| pandas | 3.1.2 |
+| python-dateutil | 4.0.0 |
+| tzdata | 2026.6 |
 
-Additional packages can be installed at build time by including a `requirements.txt` in the Analysis Bundle.
+These versions are pinned in the environment's `requirements.txt` and installed
+at image build time; the image tag in `manifest.yaml` names the interpreter
+version (`3.14.10`) so a rebuild cannot silently change it.
+
+The bundle's `requirements.txt` is **optional**. Without one, the analysis
+uses exactly the pinned set above. When present, its packages are installed on
+top of the runtime and may upgrade or downgrade these versions.

@@ -84,25 +84,6 @@ class NextflowBuilder(EnvironmentBuilder):
         # The runtime is the execution environment's own image, not a template.
         return None
 
-    def runtime_identity(self, environment) -> str:
-        """The environment's runtime, as part of the build cache key.
-
-        Includes the recorded digest so that rebuilding a runtime under the same
-        tag invalidates cached execution images (a local image has no registry
-        identity of its own).
-        """
-        if environment is None:
-            return ""
-        return ":".join(
-            part
-            for part in (
-                environment.runtime,
-                environment.image_reference,
-                getattr(environment, "runtime_digest", "") or "",
-            )
-            if part
-        )
-
     def dependency_hash(self, bundle_path: Path) -> str:
         """Content key for the declared image set.
 

@@ -4,11 +4,14 @@ runtime: nextflow-25.10
 description: "Nextflow 25.10 with a nested Docker daemon for per-task containers"
 status: active
 # Built locally by scripts/bootstrap.sh (and rebuilt by scripts/upgrade.sh) as
-# ferry/<directory>:latest. Nothing is published to a registry.
-image_reference: "ferry/nextflow-25.10:latest"
-# Digest of the built image, recorded after building:
-#   docker images --digests ferry/nextflow-25.10:latest
-# It participates in the build cache key, so a runtime rebuilt under the same
-# tag invalidates cached execution images. Leave empty until recorded; the
-# environment identifier is the fallback identity.
+# ferry/<directory>:<runtime version>. Nothing is published to a registry.
+#
+# The tag names the runtime version the image provides; bump it when the
+# Dockerfile changes, otherwise cached execution images keep the old runtime.
+image_reference: "ferry/nextflow-25.10:25.10.9"
+# Optional identity for registry-pinned deployments. The build cache key already
+# includes image_reference, so a version tag change invalidates cached execution
+# images. A locally built image has no RepoDigest (`docker images --digests`
+# reports <none>); if you need to pin content within a tag, record the image ID:
+#   docker image inspect --format '{{.Id}}' ferry/nextflow-25.10:25.10.9
 runtime_digest: ""

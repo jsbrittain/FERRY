@@ -8,12 +8,17 @@
 # linux/amd64 only, and FERRY's default guests (Multipass, OrbStack on Apple
 # Silicon) are arm64. On amd64 backends the base can be swapped for
 # `nextflow/nextflow:25.10.9` to drop the JDK install — see issue #40.
-FROM ubuntu:24.04
+#
+# The Ubuntu tag is a dated point release: the patch level is pinned so a
+# rebuild cannot silently change the JDK or Docker versions underneath it.
+FROM ubuntu:noble-20261120.1
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 # docker.io: the job runs its own daemon so Nextflow can spawn task containers.
 # procps: Nextflow collects task metrics with `ps`.
+# These follow the Ubuntu archive as of the base image above; the image tag in
+# manifest.yaml names the Nextflow version, which is what changes behaviour.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         docker.io \
         openjdk-17-jre-headless \
@@ -31,7 +36,13 @@ ENV NXF_HOME=/opt/nxf \
     NXF_ANSI_LOG=false \
     NXF_OFFLINE=true
 
-RUN curl -fsSL https://get.nextflow.io -o /usr/local/bin/nextflow \
+# Install the pinned distribution from the release rather than the floating
+# get.nextflow.io bootstrap. The version check makes a mismatched asset a build
+# failure instead of a silently different engine.
+ARG NXF_VERSION=25.10.9
+RUN curl -fsSL \
+        "https://github.com/nextflow-io/nextflow/releases/download/v${NXF_VERSION}/nextflow-${NXF_VERSION}-dist" \
+        -o /usr/local/bin/nextflow \
     && chmod 0755 /usr/local/bin/nextflow \
     && nextflow -version
 
