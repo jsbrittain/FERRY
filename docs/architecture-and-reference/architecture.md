@@ -186,12 +186,19 @@ Local Sensitive Data
 
 - PostgreSQL
 
-The connection pool is sized for the ASGI threadpool (`DB_POOL_SIZE` 10 +
+Connections are **request-scoped, not session-scoped**: `get_db` yields a
+session for one HTTP request and returns the connection when it ends. A user
+session is a cookie, not a database connection, so an idle user costs nothing.
+The pool is therefore a limit on *concurrent requests*, and a page that fetches
+per item spends it quickly.
+
+The pool is sized for the ASGI threadpool (`DB_POOL_SIZE` 10 +
 `DB_MAX_OVERFLOW` 20) with a deliberately short `DB_POOL_TIMEOUT` (5s): an
 exhausted pool should fail immediately with `503 The platform is busy` rather
 than stall every request for half a minute. Connections held for more than 10
 seconds are logged with the pool status, which is how a page that keeps a
-session while doing non-database work is identified.
+session while doing non-database work is identified. Pages fetch aggregates in
+one request rather than one request per row.
 
 ### Queue
 
