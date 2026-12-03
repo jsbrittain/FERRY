@@ -12,6 +12,3 @@ image_reference: "ferry/nextflow-25.10:latest"
 # tag invalidates cached execution images. Leave empty until recorded; the
 # environment identifier is the fallback identity.
 runtime_digest: ""
-validation:
-  # No setup step: the runtime is ready to run Nextflow as-is.
-  setup_command: ""

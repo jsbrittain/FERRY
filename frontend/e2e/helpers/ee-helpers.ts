@@ -163,6 +163,7 @@ export async function pollBuild(
   api: APIRequestContext,
 ): Promise<void> {
   const deadline = Date.now() + 300_000;
+  let observed = "no response";
 
   while (Date.now() < deadline) {
     const resp = await api.get(
@@ -170,6 +171,10 @@ export async function pollBuild(
     );
     if (resp.ok()) {
       const bundle = await resp.json();
+      observed =
+        `build=${bundle.build_status} check=${bundle.check_status}` +
+        (bundle.build_error ? ` build_error=${bundle.build_error}` : "") +
+        (bundle.check_log ? ` check_log=${bundle.check_log.slice(0, 300)}` : "");
       // A bundle is reviewable only once it has built *and* passed its checks.
       if (
         bundle.build_status === "environment_ready" &&
@@ -188,7 +193,10 @@ export async function pollBuild(
     }
     await new Promise((r) => setTimeout(r, 5000));
   }
-  throw new Error("Build did not complete within 300s");
+  // Report what the bundle was doing when the deadline passed. A build that is
+  // still pending (check=pending) is a slow or stuck worker; a failed check is a
+  // real result. Without this the message cannot tell the two apart.
+  throw new Error(`Build did not complete within 300s (last seen: ${observed})`);
 }
 
 export async function approveAndReleaseOutputSetForBundle(
