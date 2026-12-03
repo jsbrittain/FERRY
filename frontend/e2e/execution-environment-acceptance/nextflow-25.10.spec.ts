@@ -68,7 +68,11 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
   // .nf file. (API-only coverage missed both of these gaps once.)
   await login(page, RESEARCHER_EMAIL, "researcher");
   await page.goto(`/projects/${project.id}/analysis/${bundleId}`);
-  await expect(page.locator("#edit-interpreter")).toHaveValue("nextflow");
+  // The workspace fetches the bundle after mount; asserting before it renders
+  // races the request, not the behaviour under test.
+  await expect(page.locator("#edit-interpreter")).toHaveValue("nextflow", {
+    timeout: 30_000,
+  });
   await expect(page.locator("#edit-interpreter")).toContainText("Nextflow");
   await expect(page.locator("#edit-entrypoint")).toContainText("main.nf", {
     timeout: 15000,
