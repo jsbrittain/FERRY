@@ -47,6 +47,11 @@ class BuildRequest(Base):
         nullable=False,
         default=BuildRequestStatus.PENDING,
     )
+    # How many times this build has been started. An interrupted build is
+    # requeued once; a second interruption fails it rather than looping.
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     execution_image_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("execution_images.id"), nullable=True
     )

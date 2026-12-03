@@ -186,6 +186,13 @@ Local Sensitive Data
 
 - PostgreSQL
 
+The connection pool is sized for the ASGI threadpool (`DB_POOL_SIZE` 10 +
+`DB_MAX_OVERFLOW` 20) with a deliberately short `DB_POOL_TIMEOUT` (5s): an
+exhausted pool should fail immediately with `503 The platform is busy` rather
+than stall every request for half a minute. Connections held for more than 10
+seconds are logged with the pool status, which is how a page that keeps a
+session while doing non-database work is identified.
+
 ### Queue
 
 - Redis
@@ -1170,6 +1177,26 @@ Worker Poll Loop
   └── 3. Poll: db → Pending ExecutionRequest
             execute_request(request)
 ```
+
+### Interrupted Work
+
+Work that stops reporting progress is interrupted by the worker rather than left
+for a human to find:
+
+- **At startup**: builds left `BUILDING` and executions left `RUNNING` by a
+  previous process are requeued once (`attempts = 1`). A second interruption
+  fails them; a build failure returns the bundle to draft with the usual
+  `bundle.returned` audit event, notification and reason.
+- **While running**: work that outlives its own recorded `timeout_seconds` (plus
+  a grace period) is interrupted the same way, which covers a builder or
+  executor that hangs past its timeout.
+- **Cancellation**: an execution left `CANCELLING` by a restart is completed as
+  `CANCELLED`, because the intent to stop was already recorded.
+
+This is why `attempts` exists on `BuildRequest` and `ExecutionRequest`: the poll
+loop only selects `PENDING` work, so without an explicit recovery path an
+interrupted task would keep its bundle in "building" and its review queue entry
+in "Awaiting build" indefinitely.
 
 When **Automatic execution** is enabled, the worker is responsible for:
 

@@ -1,11 +1,10 @@
 import json
 import logging
 import os
-import shlex
 import signal
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -47,7 +46,7 @@ from app.services.audit_service import create_audit_event
 from app.services.bundle_store import get_bundle_store
 from app.services.execution_request_service import create_execution_request
 from app.services.notification_triggers import notify_bundle_returned
-from app.services.platform_settings_service import get_setting_bool, get_setting_int
+from app.services.platform_settings_service import get_setting_bool
 from app.services.output_set_service import (
     ensure_output_set,
     register_output as register_set_output,
@@ -65,6 +64,10 @@ ANALYSIS_ROOT = (
 DATA_ROOT = Path(settings.data_root)
 POLL_INTERVAL = 5
 BACKOFF_MAX = 60
+# Work that stops reporting progress is interrupted by the worker, not left for
+# a human to find: requeued once, failed on the second interruption.
+MAX_WORK_ATTEMPTS = 2
+RECOVERY_GRACE_SECONDS = 300
 
 _shutdown_requested = False
 
@@ -132,43 +135,28 @@ def build_transition_to(
 def resolve_mounts(
     bundle: AnalysisBundle,
     db: Session,
-    representative: bool = False,
 ) -> list[tuple[str, str, bool]]:
     mounts = []
     for dr in bundle.data_resources:
-        if representative:
-            manifest_root = Path(settings.resource_manifest_dir)
-            if not manifest_root.is_dir():
-                return []
-            source_path = manifest_root / dr.identifier / "representative"
-            if not source_path.is_dir():
-                logger.warning(
-                    "No representative data for %s (looked for %s)",
-                    dr.identifier,
-                    source_path,
+        try:
+            provider_type = ProviderType(dr.provider_type)
+        except ValueError:
+            logger.warning("Unknown provider type: %s", dr.provider_type)
+            continue
+        provider = registry.get(provider_type)
+        runtime = provider.prepare_runtime(dr.endpoint)
+        for mount in runtime.mounts:
+            mount_path = Path(mount.source).resolve()
+            data_root_resolved = DATA_ROOT.resolve()
+            if not str(mount_path).startswith(str(data_root_resolved)):
+                raise ValueError(
+                    f"Mount source {mount.source} escapes data root {DATA_ROOT}"
                 )
-                continue
-            mounts.append((str(source_path), f"/data/{dr.alias}", True))
-        else:
-            try:
-                provider_type = ProviderType(dr.provider_type)
-            except ValueError:
-                logger.warning("Unknown provider type: %s", dr.provider_type)
-                continue
-            provider = registry.get(provider_type)
-            runtime = provider.prepare_runtime(dr.endpoint)
-            for mount in runtime.mounts:
-                mount_path = Path(mount.source).resolve()
-                data_root_resolved = DATA_ROOT.resolve()
-                if not str(mount_path).startswith(str(data_root_resolved)):
-                    raise ValueError(
-                        f"Mount source {mount.source} escapes data root {DATA_ROOT}"
-                    )
-                host_source = str(mount_path)
-                target = f"/data/{dr.alias}"
-                if not mount_path.is_dir():
-                    target = os.path.join(target, mount_path.name)
-                mounts.append((host_source, target, mount.read_only))
+            host_source = str(mount_path)
+            target = f"/data/{dr.alias}"
+            if not mount_path.is_dir():
+                target = os.path.join(target, mount_path.name)
+            mounts.append((host_source, target, mount.read_only))
     return mounts
 
 
@@ -212,8 +200,7 @@ def get_bundles_ready_for_execution(db: Session) -> list[AnalysisBundle]:
         db.query(AnalysisBundle)
         .filter(
             AnalysisBundle.status == AnalysisBundleStatus.APPROVED_FOR_EXECUTION,
-            AnalysisBundle.build_status
-            == AnalysisBundleBuildStatus.ENVIRONMENT_READY,
+            AnalysisBundle.build_status == AnalysisBundleBuildStatus.ENVIRONMENT_READY,
             AnalysisBundle.execution_image_id.isnot(None),
             ~AnalysisBundle.id.in_(worker_executed_subq),
         )
@@ -269,11 +256,15 @@ def _compare_resolved_containers(stdout: str, declared: list[str]) -> str | None
     return None
 
 
+MAX_CHECK_SECONDS = 600
+
+
 def _run_static_check(
     db: Session,
     bundle: AnalysisBundle,
     env: ExecutionEnvironment,
     image: str,
+    timeout_seconds: int,
 ) -> tuple[bool, str]:
     """Check that the bundle assembles. Never executes the analysis."""
     interpreter = Interpreter(bundle.interpreter or "python")
@@ -286,10 +277,7 @@ def _run_static_check(
         params_file=bundle_params_file(analysis_dir),
     )
     profile = profile_for(env.runtime)
-    timeout = min(
-        get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600),
-        600,
-    )
+    timeout = min(timeout_seconds, MAX_CHECK_SECONDS)
 
     try:
         with tempfile.TemporaryDirectory(prefix="ferry-check-") as out:
@@ -309,7 +297,9 @@ def _run_static_check(
     except Exception as e:  # noqa: BLE001 - reported to the researcher
         return False, f"check could not run: {e}"
 
-    log = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
+    log = "\n".join(
+        part for part in (result.stdout.strip(), result.stderr.strip()) if part
+    )
     if result.exit_code != 0:
         return False, log or f"check exited {result.exit_code}"
 
@@ -335,10 +325,14 @@ def _finalise_build(
     bundle.check_status = BundleCheckStatus.PENDING
     db.commit()
 
-    passed, check_log = _run_static_check(db, bundle, env, image_reference)
+    passed, check_log = _run_static_check(
+        db, bundle, env, image_reference, build.timeout_seconds
+    )
     bundle.check_log = check_log
     bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
-    build.log = f"{build.log}\n\n[check] {'PASSED' if passed else 'FAILED'}\n{check_log}"
+    build.log = (
+        f"{build.log}\n\n[check] {'PASSED' if passed else 'FAILED'}\n{check_log}"
+    )
     db.commit()
 
     if not passed:
@@ -351,6 +345,145 @@ def _finalise_build(
     bundle.check_status = BundleCheckStatus.PASSED
     db.commit()
     build_transition_to(db, build, BuildRequestStatus.COMPLETED)
+
+
+def _append_log(log: str, line: str) -> str:
+    return f"{log}\n{line}" if log else line
+
+
+def _interrupted_reason(*, startup: bool) -> str:
+    if startup:
+        return "the worker restarted while this was running"
+    return "it stopped reporting progress before its timeout elapsed"
+
+
+def _interrupt_build(db: Session, build: BuildRequest, *, startup: bool) -> None:
+    """Requeue a build left running, or fail it when it keeps dying.
+
+    Without this, a build interrupted by a worker restart stays BUILDING
+    forever: the poll loop only selects PENDING work, so nothing retries it and
+    the bundle remains Submitted with no way for the researcher to act.
+    """
+    ts = _timestamp()
+    reason = _interrupted_reason(startup=startup)
+    build.attempts += 1
+    bundle = db.get(AnalysisBundle, build.analysis_bundle_id)
+
+    if build.attempts >= MAX_WORK_ATTEMPTS:
+        detail = (
+            f"Build interrupted ({reason}) for the second time; not retrying. "
+            "Submit the bundle again to retry."
+        )
+        build.log = _append_log(build.log, f"[{ts}] BUILD FAILED: {detail}")
+        if bundle is not None:
+            bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
+            bundle.build_error = detail
+            db.commit()
+            _return_bundle_to_draft(db, bundle, reason="build_failed", detail=detail)
+        build_transition_to(db, build, BuildRequestStatus.FAILED, detail)
+        return
+
+    build.log = _append_log(
+        build.log,
+        f"[{ts}] BUILD INTERRUPTED: {reason}; requeued (attempt {build.attempts + 1})",
+    )
+    if bundle is not None:
+        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_NOT_BUILT
+        bundle.check_status = BundleCheckStatus.NOT_CHECKED
+    db.commit()
+    build_transition_to(db, build, BuildRequestStatus.PENDING, "interrupted; requeued")
+
+
+def _interrupt_execution(
+    db: Session, request: ExecutionRequest, *, startup: bool
+) -> None:
+    """Requeue an execution left running, or fail it when it keeps dying."""
+    ts = _timestamp()
+    reason = _interrupted_reason(startup=startup)
+    request.attempts += 1
+
+    if request.attempts >= MAX_WORK_ATTEMPTS:
+        detail = f"Execution interrupted ({reason}) for the second time; not retrying."
+        request.log = _append_log(request.log, f"[{ts}] EXECUTION FAILED: {detail}")
+        transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
+        return
+
+    request.log = _append_log(
+        request.log,
+        f"[{ts}] EXECUTION INTERRUPTED: {reason}; "
+        f"requeued (attempt {request.attempts + 1})",
+    )
+    transition_to(db, request, ExecutionRequestStatus.PENDING, "interrupted; requeued")
+
+
+def recover_interrupted_work(db: Session) -> None:
+    """Repair work a previous worker process left in progress at startup."""
+    for build in (
+        db.query(BuildRequest)
+        .filter(BuildRequest.status == BuildRequestStatus.BUILDING)
+        .order_by(BuildRequest.created_at)
+        .all()
+    ):
+        logger.warning("Recovering interrupted build %s", build.id)
+        _interrupt_build(db, build, startup=True)
+
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.RUNNING)
+        .order_by(ExecutionRequest.created_at)
+        .all()
+    ):
+        logger.warning("Recovering interrupted execution %s", request.id)
+        _interrupt_execution(db, request, startup=True)
+
+    # A cancellation interrupted mid-flight is still a cancellation.
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.CANCELLING)
+        .all()
+    ):
+        logger.warning("Completing interrupted cancellation %s", request.id)
+        request.log = _append_log(
+            request.log,
+            f"[{_timestamp()}] Cancellation completed after worker restart",
+        )
+        transition_to(db, request, ExecutionRequestStatus.CANCELLED, "worker restarted")
+
+
+def sweep_stale_work(db: Session) -> None:
+    """Interrupt work that outlived its own timeout while the worker stayed up.
+
+    A builder or executor that hangs past its timeout is indistinguishable from
+    one that is merely slow, except by the clock. The bound is the timeout the
+    work was given, plus a grace period.
+    """
+    now = datetime.now(timezone.utc)
+
+    for build in (
+        db.query(BuildRequest)
+        .filter(BuildRequest.status == BuildRequestStatus.BUILDING)
+        .all()
+    ):
+        if build.updated_at is None:
+            continue
+        limit = timedelta(seconds=build.timeout_seconds + RECOVERY_GRACE_SECONDS)
+        if now - build.updated_at > limit:
+            logger.warning("Build %s outlived its timeout; interrupting", build.id)
+            _interrupt_build(db, build, startup=False)
+
+    for request in (
+        db.query(ExecutionRequest)
+        .filter(ExecutionRequest.status == ExecutionRequestStatus.RUNNING)
+        .all()
+    ):
+        if request.updated_at is None:
+            continue
+        limit = timedelta(seconds=request.timeout_seconds + RECOVERY_GRACE_SECONDS)
+        if now - request.updated_at > limit:
+            logger.warning(
+                "Execution %s outlived its timeout; interrupting", request.id
+            )
+            _interrupt_execution(db, request, startup=False)
 
 
 def process_build(db: Session, build: BuildRequest) -> None:
@@ -386,9 +519,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         build_transition_to(
             db, build, BuildRequestStatus.FAILED, "no builder for runtime"
         )
-        _return_bundle_to_draft(
-            db, bundle, reason="build_failed", detail=build.log
-        )
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=build.log)
         return
 
     bundle_path = get_bundle_store().get_path(bundle.id)
@@ -399,9 +530,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         build_transition_to(
             db, build, BuildRequestStatus.FAILED, "bundle directory not found"
         )
-        _return_bundle_to_draft(
-            db, bundle, reason="build_failed", detail=build.log
-        )
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=build.log)
         return
 
     tag = f"{settings.image_registry_prefix}/{env.runtime}:{build.dependency_hash[:16]}"
@@ -458,7 +587,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
             dockerfile=dockerfile,
             base_image=env.image_reference,
             image_tag=tag,
-            timeout=get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600),
+            timeout=build.timeout_seconds,
         )
     except Exception as e:
         build_end = _timestamp()
@@ -677,7 +806,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     )
     output_dir = OUTPUT_ROOT / str(request.id)
     data_mounts = resolve_mounts(bundle, db)
-    timeout = get_setting_int(db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600)
+    timeout = request.timeout_seconds
 
     exec_start = _timestamp()
     preamble = (
@@ -863,6 +992,7 @@ def main():
     signal.signal(signal.SIGINT, _handle_signal)
 
     backoff = 1
+    recovered = False
 
     while not _shutdown_requested:
         try:
@@ -875,6 +1005,14 @@ def main():
             continue
 
         try:
+            if not recovered:
+                # The first successful connection is the moment this process can
+                # see the work its predecessor left behind.
+                recover_interrupted_work(db)
+                recovered = True
+
+            sweep_stale_work(db)
+
             pending_builds = get_pending_builds(db)
             for build in pending_builds:
                 if _shutdown_requested:

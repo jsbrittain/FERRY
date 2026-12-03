@@ -11,7 +11,9 @@ from app.models.analysis_bundle import (
 )
 from app.models.build_request import BuildRequest, BuildRequestStatus
 from app.models.execution_image import ExecutionImage
+from app.models.platform_setting import SettingKey
 from app.services.bundle_store import get_bundle_store
+from app.services.platform_settings_service import get_setting_int
 
 logger = logging.getLogger("services.environment_builder_service")
 
@@ -81,6 +83,11 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
         analysis_bundle_id=bundle.id,
         dependency_hash=dependency_hash,
         builder_type=builder.identifier(),
+        # Recorded on the request so the worker's builder and the worker's
+        # stale-work sweep use the same bound.
+        timeout_seconds=get_setting_int(
+            db, SettingKey.MAX_TASK_DURATION_SECONDS, default=3600
+        ),
         status=BuildRequestStatus.PENDING,
     )
     db.add(build_request)

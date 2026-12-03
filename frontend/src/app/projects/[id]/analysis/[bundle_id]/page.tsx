@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
+import { minutesSince } from "@/lib/elapsed";
 import {
   entrypointHint,
   interpreterExtensions,
@@ -1268,6 +1269,26 @@ export default function AnalysisDetailPage() {
                     : "not run"}
             </div>
           </div>
+          {(() => {
+            const waiting =
+              bundle.build_status === "environment_building" ||
+              bundle.check_status === "pending";
+            const minutes = waiting ? minutesSince(bundle.updated_at) : null;
+            if (minutes === null || minutes < 2) return null;
+            return (
+              <p
+                style={{
+                  color: "var(--color-text-secondary)",
+                  fontSize: "0.8rem",
+                  marginBottom: "var(--spacing-sm)",
+                }}
+              >
+                Waiting {minutes} minutes. Builds and checks normally finish in
+                a few minutes; if this does not change, the worker may be
+                unavailable and an administrator should check it.
+              </p>
+            );
+          })()}
           {bundle.build_error ? (
             <LogViewer log={bundle.build_error} title="Build Error" maxHeight="240px" />
           ) : null}

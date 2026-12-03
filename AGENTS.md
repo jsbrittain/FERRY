@@ -1001,11 +1001,14 @@ directories are writable without runtime permission workarounds or world-writabl
 
 ### Worker resilience
 
-The worker (`worker/worker/main.py`) runs as a single-threaded infinite polling loop. Three resilience mechanisms are built in:
+The worker (`worker/worker/main.py`) runs as a single-threaded infinite polling loop. Four resilience mechanisms are built in:
 
 - **Database connection backoff**: On connection failure, the worker retries with exponential backoff (1s, 2s, 4s, ..., max 60s). Backoff resets to 1s on successful connection.
 - **Outer catch-all**: Any unexpected exception during polling is logged with a full traceback; the loop continues.
 - **Graceful shutdown**: `SIGTERM` and `SIGINT` are handled. The current iteration completes (including any in-flight build or execution), then the loop exits. In-flight containers are left for Docker to manage.
+- **Interrupted work recovery**: work found `building` (builds) or `running` (executions) at startup was abandoned by a previous process and would otherwise never be retried — the poll loop only selects `PENDING`. It is requeued once (`attempts=1`); a second interruption fails it, returns the bundle to draft (reason, email, `bundle.returned`). Work that outlives its own recorded `timeout_seconds` while the worker stays up is interrupted by the same path. An interrupted cancellation is completed as `cancelled`.
+
+Both `BuildRequest` and `ExecutionRequest` receive their effective timeout at creation and carry an `attempts` counter; the worker uses the recorded value rather than re-reading the setting, so the builder, executor and recovery sweep agree on one bound.
 
 The worker polls `BuildRequest` (PENDING), then approved bundles ready for auto-execution, then `ExecutionRequest` (PENDING), within each poll cycle. The static check runs inside the build step, after a successful build.
 
