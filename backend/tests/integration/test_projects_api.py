@@ -589,3 +589,34 @@ def test_projects_overview_counts_executions_and_outputs(
         "awaiting_release": 1,
         "released": 1,
     }
+
+
+def test_upload_empty_file_is_allowed(client, admin_user, execution_environment):
+    """An empty file is legitimate bundle content.
+
+    The single-file endpoint used to reject zero-byte uploads ("File is empty"),
+    while the ZIP importer accepted them — so an empty requirements.txt could
+    only be supplied inside an archive.
+    """
+    project = client.post("/api/projects", json={"name": "Empty File Project"}).json()
+    bundle = client.post(
+        f"/api/projects/{project['id']}/bundles",
+        json={
+            "name": "No Dependencies",
+            "execution_environment_id": str(execution_environment.id),
+            "version": "1.0.0",
+            "entrypoint": "run.py",
+        },
+    ).json()
+
+    response = client.post(
+        f"/api/projects/{project['id']}/bundles/{bundle['id']}/files/single",
+        files={"file": ("requirements.txt", b"", "text/plain")},
+    )
+    assert response.status_code == 200, response.text
+
+    listing = client.get(
+        f"/api/projects/{project['id']}/bundles/{bundle['id']}/files"
+    ).json()
+    entry = next(f for f in listing["files"] if f["path"] == "requirements.txt")
+    assert entry["size"] == 0

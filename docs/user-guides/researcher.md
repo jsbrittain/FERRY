@@ -64,6 +64,24 @@ The bundle is created in **DRAFT** status. You can edit it freely.
 4. Choose the **interpreter** (python, shell, or r).
 5. Add any **CLI arguments** your script expects.
 
+### Declaring dependencies
+
+Dependencies are optional. Each execution environment provides a pinned set of
+packages (shown under **Technical Reference** on the environment page). An
+analysis that needs nothing beyond them needs no dependency file at all.
+
+For extra packages, include one of:
+
+- `requirements.txt` — Python packages, installed on top of the runtime's set.
+- `environment.yml` — Conda packages, installed into the base environment.
+- `images:` in `ferry.yml` — task container images for a Nextflow workflow.
+
+Because bundles install on top of the runtime, a version you pin in your bundle
+takes precedence over the runtime's pinned version.
+
+Empty files are valid bundle content: they can be uploaded individually as well
+as inside a ZIP.
+
 ### Declaring data resources
 
 1. In the bundle workspace, open the **Resources** section.

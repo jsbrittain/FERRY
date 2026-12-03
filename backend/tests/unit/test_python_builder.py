@@ -95,18 +95,35 @@ class TestPythonBuilder:
         assert result.success is False
         assert "build failed" in result.build_log
 
-    def test_build_fails_without_requirements(self):
+    @patch("app.builders.python.shutil.rmtree")
+    @patch("app.builders.python.docker.from_env")
+    def test_build_without_requirements_uses_runtime_packages(
+        self, mock_docker_from_env, mock_rmtree
+    ):
+        """The dependency file is optional: absence means "no extra packages".
+
+        The template copies requirements.txt unconditionally, so an empty one is
+        generated for the build context.
+        """
+        mock_client = MagicMock()
+        mock_image = MagicMock()
+        mock_image.tags = ["ferry/builds/test:abc"]
+        mock_client.images.build.return_value = (mock_image, [])
+        mock_client.images.get.return_value = None
+        mock_docker_from_env.return_value = mock_client
+
         with tempfile.TemporaryDirectory() as tmp:
-            bundle_path = Path(tmp)
-            dockerfile = PythonBuilder.get_template_dockerfile()
             result = self.builder.build(
-                bundle_path=bundle_path,
-                dockerfile=dockerfile,
-                base_image="ferry/python-3.13:latest",
+                bundle_path=Path(tmp),
+                dockerfile=PythonBuilder.get_template_dockerfile(),
+                base_image="ferry/python-3.13:3.13.18",
                 image_tag="ferry/builds/test:abc",
             )
-        assert result.success is False
-        assert "requirements.txt" in result.build_log
+
+        assert result.success is True
+        context = Path(mock_client.images.build.call_args.kwargs["path"])
+        assert (context / "requirements.txt").read_bytes() == b""
+        assert "no requirements.txt" in result.build_log
 
     def test_build_raises_when_dockerfile_missing(self):
         with tempfile.TemporaryDirectory() as tmp:

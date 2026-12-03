@@ -1084,12 +1084,9 @@ def post_bundle_files_single(
             detail="Filename is required",
         )
 
+    # Empty files are legitimate bundle content (an empty requirements.txt,
+    # __init__.py, .gitkeep); the ZIP importer already accepts them.
     content = file.file.read()
-    if len(content) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="File is empty",
-        )
 
     store = get_bundle_store()
     try:

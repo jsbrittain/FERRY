@@ -21,6 +21,9 @@ import {
   approveBundle,
   pollBuild,
   approveAndReleaseOutputSetForBundle,
+  researcherContext,
+  submitBundleAsResearcher,
+  uploadBundleZip,
   verifyArchiveContents,
 } from "../helpers/ee-helpers";
 
@@ -103,4 +106,27 @@ print(f"requests {v}")
     page.getByRole("link", { name: "Download All" }).click(),
   ]);
   await verifyArchiveContents(download, ["version.json"]);
+
+  // === OPTIONAL DEPENDENCY FILE ===
+  // A bundle without requirements.txt builds against the runtime's pinned
+  // packages. The file used to be mandatory, which forced users to zip an empty
+  // one because single-file uploads rejected zero-byte files.
+  const noDepsName = `Python EE no-deps ${TS}`;
+  const noDeps = await createExecutionBundle(
+    project.id,
+    noDepsName,
+    "python-3.13",
+    "run.py",
+    "python",
+  );
+  await uploadBundleZip(project.id, noDeps.bundleId, [
+    { name: "run.py", content: 'print("no extra dependencies")\n' },
+  ]);
+  await submitBundleAsResearcher(project.id, noDeps.bundleId);
+  const noDepsApi = await researcherContext();
+  try {
+    await pollBuild(project.id, noDeps.bundleId, noDepsApi);
+  } finally {
+    await noDepsApi.dispose();
+  }
 });

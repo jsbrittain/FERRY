@@ -21,7 +21,7 @@ const CODE_FILES = new Set(["Dockerfile", "requirements.txt"]);
 
 const CODE_META: Record<string, { label: string; lang: string }> = {
   Dockerfile: { label: "Dockerfile", lang: "Dockerfile" },
-  "requirements.txt": { label: "requirements.txt", lang: "txt" },
+  "requirements.txt": { label: "Runtime requirements (pinned)", lang: "txt" },
 };
 
 function stripFirstHeading(md: string): string {

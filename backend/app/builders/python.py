@@ -49,21 +49,19 @@ class PythonBuilder(EnvironmentBuilder):
         if not dockerfile.exists():
             raise RuntimeError(f"Dockerfile not found: {dockerfile}")
 
+        # The dependency file is optional: without it the analysis uses the
+        # runtime's pinned packages. The template copies the file
+        # unconditionally, so an empty one is supplied in its place.
         dep_file = bundle_path / DEPENDENCY_FILE
-        if not dep_file.exists() or not dep_file.is_file():
-            return BuildResult(
-                success=False,
-                build_log=(
-                    f"The selected Python runtime requires the Analysis Bundle to "
-                    f"include a {DEPENDENCY_FILE} file. "
-                    f"An empty file is valid if no additional packages are required."
-                ),
-            )
+        has_dependencies = dep_file.exists() and dep_file.is_file()
 
         context_dir = Path(tempfile.mkdtemp(prefix="ferry-build-"))
         try:
             shutil.copy2(str(dockerfile), str(context_dir / DOCKERFILE_NAME))
-            shutil.copy2(str(dep_file), str(context_dir / DEPENDENCY_FILE))
+            if has_dependencies:
+                shutil.copy2(str(dep_file), str(context_dir / DEPENDENCY_FILE))
+            else:
+                (context_dir / DEPENDENCY_FILE).write_bytes(b"")
 
             client = docker.from_env()
             try:
@@ -73,7 +71,13 @@ class PythonBuilder(EnvironmentBuilder):
                 client.images.pull(base_image)
 
             start = time.time()
-            build_log_lines: list[str] = []
+            build_log_lines: list[str] = [
+                f"[build] installing packages from {DEPENDENCY_FILE}"
+                if has_dependencies
+                else (
+                    f"[build] no {DEPENDENCY_FILE}: using the runtime's pinned packages"
+                )
+            ]
             try:
                 image, log_gen = client.images.build(
                     path=str(context_dir),
