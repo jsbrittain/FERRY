@@ -3,18 +3,11 @@
 import { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
-  AnalysisBundle,
-  ExecutionRequest,
-  OutputSetListItem,
-  Project,
-  getProjects,
-  getProjectBundles,
-  getProjectExecutionRequests,
-  getProjectOutputSets,
+  ProjectOverview,
+  getProjectsOverview,
 } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
 import ProjectDialog from "@/components/ProjectDialog";
-import { mapWithConcurrency } from "@/lib/concurrency";
 
 interface ProjectCounts {
   draft: number;
@@ -69,64 +62,39 @@ function StateLink({
 
 export default function ProjectsPage() {
   const { user } = useAuth();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectOverview[]>([]);
   const [counts, setCounts] = useState<Record<string, ProjectCounts>>({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
   const canCreate = user?.capabilities.includes("project.manage");
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const projectList = await getProjects();
-      setProjects(projectList);
-
-      // Three requests per project: fire a handful at a time rather than all at
-      // once, or the backend's connection pool is exhausted and every request
-      // waits for the pool timeout.
-      const results = await mapWithConcurrency(
-        projectList,
-        4,
-        async (project) => {
-          const [bundles, executions, outputSets] = await Promise.all([
-            getProjectBundles(project.id).catch(() => [] as AnalysisBundle[]),
-            getProjectExecutionRequests(project.id).catch(
-              () => [] as ExecutionRequest[],
-            ),
-            getProjectOutputSets(project.id).catch(
-              () => [] as OutputSetListItem[],
-            ),
-          ]);
-
-          return {
-            id: project.id,
-            draft: bundles.filter((b) => b.status === "draft").length,
-            awaitingApproval: bundles.filter((b) => b.status === "submitted")
-              .length,
-            ready: bundles.filter(
-              (b) => b.status === "approved_for_execution",
-            ).length,
-            running: executions.filter(
-              (e) => e.status === "pending" || e.status === "running",
-            ).length,
-            awaitingRelease: outputSets.filter(
-              (o) => o.status === "pending_review" || o.status === "approved",
-            ).length,
-            released: outputSets.filter((o) => o.status === "released").length,
-          };
-        },
-      );
-
+      // One request: the backend aggregates the per-project counts. Fetching
+      // them per project made this page slower with every project a user joined.
+      const overview = await getProjectsOverview();
       const countMap: Record<string, ProjectCounts> = {};
-      for (const result of results) {
-        if (result.status === "fulfilled") {
-          countMap[result.value.id] = result.value;
-        }
+      for (const project of overview) {
+        countMap[project.id] = {
+          draft: project.counts.draft,
+          awaitingApproval: project.counts.awaiting_approval,
+          ready: project.counts.ready,
+          running: project.counts.running,
+          awaitingRelease: project.counts.awaiting_release,
+          released: project.counts.released,
+        };
       }
+      setProjects(overview);
       setCounts(countMap);
-    } catch {
+    } catch (e) {
+      // An empty list and a failed request look identical to the researcher, so
+      // say which one happened.
       setProjects([]);
       setCounts({});
+      setError(e instanceof Error ? e.message : "Failed to load projects");
     } finally {
       setLoading(false);
     }
@@ -163,7 +131,9 @@ export default function ProjectsPage() {
         <div className="card empty-state">
           {loading
             ? "Loading..."
-            : "No projects yet. Click \u201CCreate Project\u201D to get started."}
+            : error
+              ? `Projects could not be loaded: ${error}`
+              : "No projects yet. Click \u201CCreate Project\u201D to get started."}
         </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>

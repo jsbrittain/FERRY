@@ -20,6 +20,21 @@ class ProjectRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ProjectCountsRead(BaseModel):
+    """Work queued in a project, as shown on the Projects list."""
+
+    draft: int = 0
+    awaiting_approval: int = 0
+    ready: int = 0
+    running: int = 0
+    awaiting_release: int = 0
+    released: int = 0
+
+
+class ProjectOverviewRead(ProjectRead):
+    counts: ProjectCountsRead
+
+
 class ProjectMemberRead(BaseModel):
     user_id: uuid.UUID
     email: str

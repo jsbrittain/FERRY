@@ -53,8 +53,10 @@ from app.schemas.output import OutputRead
 from app.schemas.output_set import OutputSetListItem, OutputSetRead
 from app.schemas.project import (
     AddProjectMemberBody,
+    ProjectCountsRead,
     ProjectCreate,
     ProjectMemberRead,
+    ProjectOverviewRead,
     ProjectRead,
 )
 from app.services.ai_review_service import perform_review, request_review
@@ -87,6 +89,7 @@ from app.services.project_service import (
     create_project,
     list_members,
     list_projects,
+    project_counts,
     remove_member,
 )
 from app.services.terms_service import (
@@ -170,6 +173,32 @@ def get_projects(
     current_user: User = Depends(get_current_user),
 ):
     return list_projects(db, user_id=current_user.id)
+
+
+@router.get("/projects/overview", response_model=List[ProjectOverviewRead])
+def get_projects_overview(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Projects with the work queued in each, in a single request.
+
+    Declared before /projects/{project_id} so "overview" is not parsed as a
+    project identifier.
+    """
+    projects = list_projects(db, user_id=current_user.id)
+    counts = project_counts(db, [project.id for project in projects])
+    return [
+        ProjectOverviewRead(
+            id=project.id,
+            name=project.name,
+            description=project.description,
+            owner_id=project.owner_id,
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+            counts=ProjectCountsRead(**counts[project.id]),
+        )
+        for project in projects
+    ]
 
 
 @router.get("/projects/{project_id}", response_model=ProjectRead)

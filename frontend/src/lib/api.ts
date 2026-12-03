@@ -48,6 +48,19 @@ export interface Project {
   updated_at: string;
 }
 
+export interface ProjectCounts {
+  draft: number;
+  awaiting_approval: number;
+  ready: number;
+  running: number;
+  awaiting_release: number;
+  released: number;
+}
+
+export interface ProjectOverview extends Project {
+  counts: ProjectCounts;
+}
+
 export interface ProjectCreate {
   name: string;
   description?: string;
@@ -320,6 +333,10 @@ export function getCurrentUser(): Promise<User> {
 
 export function getProjects(): Promise<Project[]> {
   return request<Project[]>("/api/projects");
+}
+
+export function getProjectsOverview(): Promise<ProjectOverview[]> {
+  return request<ProjectOverview[]>("/api/projects/overview");
 }
 
 export function getProject(id: string): Promise<Project> {
