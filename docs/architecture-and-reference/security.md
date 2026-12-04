@@ -183,10 +183,26 @@ governance actions. These have specific security properties:
 Analysis containers are configured with:
 
 * `cap_drop=["ALL"]` — no Linux capabilities
-* read-only root filesystem
 * `no-new-privileges` — prevents privilege escalation
-* tmpfs for `/tmp` and `/output` (process-local, no persistence)
 * disabled networking
-* configurable resource limits (`execution_mem_limit`, `execution_cpu_limit`,
-  `execution_pids_limit`, `max_output_size_mb`)
+* configurable memory, CPU and PID limits
 * `SecurityOpt=no-new-privileges:true`
+* a read-only root filesystem for the standard execution class
+* bind-mounted quota-backed `/work` and `/output` directories
+* tmpfs for `/tmp` and `/run`
+
+The workflow class keeps a writable rootfs because Sysbox's inner Docker daemon
+requires a writable cgroup path. Its `/work`, `/output` and `/var/lib/docker`
+are quota-backed; writes elsewhere in the container rootfs are not hard-quota'd
+and remain a documented disk-exhaustion boundary. Standard Docker builds also
+use host daemon storage and are bounded by post-build image-size checking, not a
+per-build quota.
+
+### Scratch provisioning
+
+The host runs a root-owned XFS scratch provisioner with a Unix-socket API. The
+socket is restricted to the Docker group, which is already root-equivalent
+because the worker has the Docker socket. Per-job scratch directories are host
+`0777`; the deployment therefore assumes a single-tenant appliance host. The
+provisioner installs from `/usr/local/lib/ferry`, not from the mutable repository
+tree.
