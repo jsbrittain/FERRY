@@ -36,7 +36,7 @@ inherit that. The inner daemon is started with `--iptables=false`.
 
 | Resource | Scope |
 |----------|-------|
-| Memory | The job's cgroup; every nested container is charged to it |
+| Memory | The job's cgroup; every nested container is charged to it. Hard limit: swap is disabled. |
 | CPU | The job's cgroup, shared among nested processes |
 | PIDs | The job's cgroup; nextflow needs a higher floor than other classes |
 | Disk | **Not** capped; see the disk-usage issue |
@@ -45,6 +45,13 @@ Nextflow reads its available memory from the job's cgroup, so the budget is
 already visible to the scheduler: a task requesting more than the job allows is
 rejected with "requirement exceeds available memory" rather than being
 OOM-killed mid-run. No separate budget needs to be injected.
+
+FERRY sets `NXF_OPTS=-XX:MaxRAMPercentage=25.0` on the launcher. The Nextflow
+JVM, the inner Docker daemon and every task container share one cgroup, so the
+launcher is bounded to a quarter of the job's memory. This leaves the measured
+600–700 MB runtime baseline and the task containers room to work. Do not unset
+`NXF_OPTS`: without it the JVM may size its heap from guest RAM instead of the
+job's cgroup.
 
 The runtime itself costs roughly 600–700 MB before any task runs. A job whose
 cap is below that fails before the pipeline starts.

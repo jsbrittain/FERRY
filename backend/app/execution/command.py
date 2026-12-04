@@ -29,14 +29,24 @@ def bundle_params_file(analysis_dir: Path) -> str | None:
     return None
 
 
+# The Nextflow launcher is a JVM, and by default it may size its heap from the
+# guest rather than the job's cgroup. The task containers, dockerd and the JVM
+# all share one cgroup, so the launcher must not claim the whole budget. A
+# quarter leaves the measured ~700 MB runtime baseline and the task containers
+# room to work.
+NEXTFLOW_HEAP_OPTION = "-XX:MaxRAMPercentage=25.0"
+
+
 def container_env(interpreter: Interpreter) -> dict[str, str]:
     """Environment for the execution container.
 
     Nextflow needs a writable HOME (it writes session and history files there);
-    the runtime image supplies NXF_HOME, NXF_OFFLINE and NXF_ANSI_LOG.
+    the runtime image supplies NXF_HOME, NXF_OFFLINE and NXF_ANSI_LOG. FERRY
+    supplies NXF_OPTS because the correct heap bound depends on the job's
+    memory limit, not on the runtime image.
     """
     if interpreter is Interpreter.NEXTFLOW:
-        return {"HOME": "/work"}
+        return {"HOME": "/work", "NXF_OPTS": NEXTFLOW_HEAP_OPTION}
     return {}
 
 

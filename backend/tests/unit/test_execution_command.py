@@ -107,9 +107,14 @@ class TestProfiles:
         (tmp_path / "params" / "ferry.yml").write_text("outdir: /output\n")
         assert bundle_params_file(tmp_path) == "/analysis/params/ferry.yml"
 
-    def test_container_env_only_sets_home_for_nextflow(self):
-        assert container_env(Interpreter.NEXTFLOW) == {"HOME": "/work"}
+    def test_container_env_sets_home_and_heap_bound_for_nextflow(self):
+        env = container_env(Interpreter.NEXTFLOW)
+        assert env["HOME"] == "/work"
+        assert env["NXF_OPTS"] == "-XX:MaxRAMPercentage=25.0"
+
+    def test_container_env_is_empty_for_other_interpreters(self):
         assert container_env(Interpreter.PYTHON) == {}
+        assert container_env(Interpreter.SHELL) == {}
 
 
 class TestBuildCheckCommand:

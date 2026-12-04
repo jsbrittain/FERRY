@@ -125,13 +125,14 @@ This is a system test covering frontend, backend, database, worker, Docker execu
 
 ### Tier 3 — Execution Environment Acceptance
 
-Three execution environment acceptance tests, one per published environment. Each verifies that the environment honours its execution contract.
+Four execution environment acceptance tests, one per published environment. Each verifies that the environment honours its execution contract.
 
 | Test | Environment | What it proves |
 |------|-------------|----------------|
 | `python-3.13.spec.ts` | Python 3.13 | Can install pip dependencies, build image, execute, produce outputs |
 | `python-3.14.spec.ts` | Python 3.14 | Can install pip dependencies, build image, execute, produce outputs |
 | `conda.spec.ts` | Conda | Can install conda dependencies, build image, execute, produce outputs |
+| `nextflow-25.10.spec.ts` | Nextflow 25.10 | Can preload declared images, run a nested workflow, and produce outputs |
 
 Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
@@ -139,9 +140,9 @@ Institutional workflow (project provisioning, bundle creation, submission, appro
 
 - `frontend/e2e/custom-build-workflow.spec.ts` — validates the Custom Build strategy end-to-end
 
-The Nextflow acceptance test (`nextflow-25.10.spec.ts`) is excluded by name on the
-CI command line because GitHub runners cannot initialise `sysbox-fs`; it runs in
-every environment that can.
+The Nextflow acceptance tests (`nextflow-25.10.spec.ts`) are excluded by name on
+the CI command line because GitHub runners cannot initialise `sysbox-fs`; they
+run in every environment that can.
 
 ## Quick Reference
 
@@ -150,8 +151,9 @@ every environment that can.
 | `python -m pytest backend/tests/unit -v` | Unit tests | None |
 | `python -m pytest backend/tests/integration -v` | Integration tests | PostgreSQL + Redis + `ferry_test` |
 | `python -m pytest backend/tests/smoke -v` | Smoke tests | Full running stack |
-| `make test` | Unit + integration + smoke (native) | PostgreSQL + Redis + `ferry_test` |
-| `make test-backend` | Full suite (in container) | Running installation (Multipass or OrbStack) |
+| `make test` | Unit + integration + worker + limits + smoke | PostgreSQL + Redis + `ferry_test` |
+| `make test-backend` | Backend unit + integration (in container) | Running installation (Multipass or OrbStack) |
+| `make test-limits` | Real-Docker resource-limit enforcement | Running stack and execution images |
 | `make playwright` | Institutional acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/researcher.spec.ts` | Researcher persona acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/moderator.spec.ts` | Moderator persona acceptance | Full running stack |
@@ -160,3 +162,4 @@ every environment that can.
 | `make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts` | Python 3.14 EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts` | Python 3.13 EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts` | Conda EE acceptance | Full running stack |
+| `make playwright CMD=e2e/execution-environment-acceptance/nextflow-25.10.spec.ts` | Nextflow EE acceptance | Full running stack with Sysbox |
