@@ -80,6 +80,7 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `min_free_disk_gb` | `5` | Free-space floor for the execution store; below this the health endpoint is degraded and the worker leaves new work pending |
 | `execution_mem_limit` | `4g` | Hard memory limit per analysis container; container swap is disabled |
 | `execution_cpu_limit` | `2.0` | Maximum CPU cores per analysis container |
 | `execution_pids_limit` | `256` | Maximum process count per standard analysis container |

@@ -11,6 +11,10 @@ set -euo pipefail
 # Runs on the platform host (the VM or machine running Docker), never inside a
 # container. Requires root and systemd.
 #
+# Guest provisioning installs Sysbox from vm/cloud-init.yaml. This script is the
+# fallback for remote hosts, upgrades and bootstrap. Keep the pinned version and
+# checksums in sync with that file.
+#
 # Idempotent: does nothing when the pinned version is already installed.
 #
 # Run this before `docker compose up`: the Sysbox installer may restart Docker.

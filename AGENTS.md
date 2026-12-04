@@ -641,12 +641,15 @@ Each Data Resource may define its own versioned Terms of Service.
 `GET /api/health` returns platform operational status:
 
 ```json
-{"status": "ok", "database": "connected", "redis": "connected"}
+{"status": "ok", "database": "connected", "redis": "connected",
+ "storage": "ok", "free_disk_gb": 42.3}
 ```
 
 - **`status`**: `"ok"` when all dependencies are healthy, `"degraded"` otherwise.
 - **`database`**: `"connected"` or `"disconnected"` based on a live `SELECT 1` query.
 - **`redis`**: `"connected"` or `"disconnected"` based on a `PING` command.
+- **`storage`**: `"ok"` or `"low"`, based on `min_free_disk_gb`.
+- **`free_disk_gb`**: free space on the execution-store filesystem.
 - No authentication required. No internal implementation details exposed.
 
 ### Request Logging

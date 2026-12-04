@@ -12,6 +12,7 @@ packages:
   - curl
   - ca-certificates
   - gnupg
+  - jq
   - lsb-release
   - ufw
   - unattended-upgrades
@@ -38,6 +39,30 @@ runcmd:
   # Enable and start Docker
   - systemctl enable docker
   - systemctl start docker
+
+  # Install the pinned Sysbox runtime required by the workflow execution class.
+  # Keep SYSBOX_VERSION and the checksums in sync with scripts/setup-sysbox.sh.
+  # This is guest provisioning, not application bootstrap: the package is a
+  # host-level dependency and installing it later would require sudo/network.
+  - |
+    set -e
+    SYSBOX_VERSION=0.7.2
+    ARCH="$(dpkg --print-architecture)"
+    case "$ARCH" in
+      amd64) SYSBOX_SHA=50cde0e1124c2f028792ca66ab6b3949730ec38768dca1ef93d669802275ddd9 ;;
+      arm64) SYSBOX_SHA=b565c1ae4fbd4df4892e771edf121e4308db5b4699402b45768d00cda52ea2e9 ;;
+      *) echo "Unsupported architecture for Sysbox: $ARCH" >&2; exit 1 ;;
+    esac
+    DEB="/tmp/sysbox-ce_${SYSBOX_VERSION}.linux_${ARCH}.deb"
+    curl -fsSL -o "$DEB" "https://github.com/nestybox/sysbox/releases/download/v${SYSBOX_VERSION}/sysbox-ce_${SYSBOX_VERSION}.linux_${ARCH}.deb"
+    echo "${SYSBOX_SHA}  ${DEB}" | sha256sum -c -
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$DEB"
+    rm -f "$DEB"
+    systemctl is-active --quiet sysbox || systemctl start sysbox
+    if ! docker info 2>/dev/null | grep -q "sysbox-runc"; then
+      systemctl reload docker 2>/dev/null || systemctl restart docker
+    fi
+    docker info 2>/dev/null | grep -q "sysbox-runc"
 
   # Enable unattended security upgrades
   - dpkg-reconfigure --priority=low unattended-upgrades -f noninteractive

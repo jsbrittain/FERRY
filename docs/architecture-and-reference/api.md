@@ -118,7 +118,7 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
 
 ### Health
 
-- `GET /api/health` — platform operational status (unauthenticated)
+- `GET /api/health` — platform operational status, including execution-store headroom (unauthenticated)
 
 ---
 

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.builders.registry import registry as builder_registry
 from app.core.config import settings
 from app.core.logging import configure_logging
+from app.core.storage import disk_status
 from app.db.session import SessionLocal
 from app.execution.base import CancelledError
 from app.execution.command import (
@@ -71,6 +72,7 @@ MAX_WORK_ATTEMPTS = 2
 RECOVERY_GRACE_SECONDS = 300
 
 _shutdown_requested = False
+_disk_low_logged = False
 
 
 def _handle_signal(signum, frame):
@@ -985,6 +987,8 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
 
 
 def main():
+    global _disk_low_logged
+
     logger.info("Worker starting")
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -1012,6 +1016,29 @@ def main():
                 recovered = True
 
             sweep_stale_work(db)
+
+            # Admission control: never start new work when the execution store
+            # has less free space than the configured floor. Queued work stays
+            # PENDING and resumes when headroom returns.
+            storage = disk_status()
+            if not storage.ok:
+                if not _disk_low_logged:
+                    logger.warning(
+                        "Worker paused: %.1f GiB free on %s, below minimum %s GiB",
+                        storage.free_gb,
+                        storage.path,
+                        storage.minimum_gb,
+                    )
+                    _disk_low_logged = True
+                time.sleep(POLL_INTERVAL)
+                continue
+            if _disk_low_logged:
+                logger.info(
+                    "Disk headroom restored: %.1f GiB free on %s",
+                    storage.free_gb,
+                    storage.path,
+                )
+                _disk_low_logged = False
 
             pending_builds = get_pending_builds(db)
             for build in pending_builds:

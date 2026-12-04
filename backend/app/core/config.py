@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     example_analysis_dir: str = ""
     template_dir: str = ""
     output_dir: str = "/var/lib/ferry/outputs"
+    # New work is not started below this free-space floor. The health endpoint
+    # reports a degraded state and the worker leaves queued work pending.
+    min_free_disk_gb: int = 5
     analysis_bundle_root: str = ""
     bundle_store_dir: str = "/var/lib/ferry/bundles"
     data_root: str = "/read-only-data"
