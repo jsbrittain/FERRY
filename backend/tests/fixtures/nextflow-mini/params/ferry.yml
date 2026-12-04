@@ -1,1 +1,2 @@
 outdir: /output
+expected_arch: aarch64

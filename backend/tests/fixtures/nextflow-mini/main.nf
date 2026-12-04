@@ -13,6 +13,7 @@ process alpha {
         path 'alpha.txt'
     script:
     """
+    test "\$(uname -m)" = "${params.expected_arch}"
     echo "process alpha" > alpha.txt
     hostname >> alpha.txt
     id -u >> alpha.txt

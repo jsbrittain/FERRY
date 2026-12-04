@@ -89,6 +89,8 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 | `execution_disk_limit_mb` | `2048` | Default runtime scratch quota per execution |
 | `max_execution_disk_mb` | `6144` | Maximum runtime scratch quota a moderator can approve |
 | `max_build_image_mb` | `10240` | Maximum allowed built execution-image size |
+| `execution_emulation_enabled` | `true` | Allow foreign-architecture images using QEMU. Set to `false` on a native-only host; non-native images then fail at build time. |
+| `execution_emulation_platform` | `linux/amd64` | Platform used when an image has no host-native variant |
 | `execution_cpu_limit` | `2.0` | Maximum CPU cores per analysis container |
 | `execution_pids_limit` | `256` | Maximum process count per standard analysis container |
 | `execution_workflow_pids_limit` | `2048` | Maximum process count for the workflow (Nextflow) class, including nested task containers |

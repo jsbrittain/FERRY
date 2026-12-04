@@ -13,6 +13,7 @@ from docker.types import LogConfig
 
 from app.core.config import settings
 from app.execution.base import CancelledError, ExecutionResult, Executor
+from app.execution.platform_policy import qemu_assets
 from app.execution.util import parse_exit_code, read_capped_stream, truncation_note
 
 logger = logging.getLogger("execution.docker")
@@ -103,6 +104,7 @@ class DockerExecutor(Executor):
         pids_limit: int | None = None,
         scratch_dir: Path | None = None,
         workflow: bool = False,
+        emulation_platform: str | None = None,
     ) -> ExecutionResult:
         try:
             self._client.images.get(image)
@@ -113,6 +115,26 @@ class DockerExecutor(Executor):
         for source, target, read_only in mounts:
             mode = "ro" if read_only else "rw"
             volume_bindings[self._remap_source(source)] = {"bind": target, "mode": mode}
+
+        environment = dict(env)
+        if emulation_platform and workflow:
+            assets = qemu_assets(emulation_platform)
+            # These are paths on the Docker host, not necessarily paths visible
+            # inside this worker container. The daemon resolves bind sources.
+            volume_bindings[assets.binary] = {
+                "bind": f"/opt/ferry/emulation/{Path(assets.binary).name}",
+                "mode": "ro",
+            }
+            volume_bindings[assets.binfmt_dir] = {
+                "bind": "/opt/ferry/emulation/qemu-binfmt",
+                "mode": "ro",
+            }
+            volume_bindings[assets.binfmt_config] = {
+                "bind": "/opt/ferry/emulation/qemu.conf",
+                "mode": "ro",
+            }
+            environment["FERRY_EMULATION_PLATFORM"] = emulation_platform
+            environment["FERRY_QEMU_HANDLER"] = assets.handler
 
         scratch_root = Path(scratch_dir) if scratch_dir is not None else None
         bind_rootfs = scratch_root is not None
@@ -167,7 +189,7 @@ class DockerExecutor(Executor):
             working_dir=WORKDIR,
             user=user or NONROOT_USER,
             volumes=volume_bindings,
-            environment=env,
+            environment=environment,
             cap_drop=["ALL"],
             # Always keep ephemeral paths in tmpfs. The standard class uses a
             # read-only rootfs; Sysbox's inner daemon needs a writable cgroup

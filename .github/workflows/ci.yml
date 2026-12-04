@@ -39,6 +39,11 @@ jobs:
       run: sudo mkdir -p /var/lib/ferry/{bundles,outputs,releases} /var/log/ferry && sudo chown -R 1000:1000 /var/lib/ferry /var/log/ferry
 
     - name: Bootstrap FERRY
+      # Native CI deliberately opts out of foreign-architecture emulation: it
+      # does not run the Sysbox workflow class, and GitHub-hosted runners do not
+      # provide the QEMU user-mode package used by deployment guests.
+      env:
+        EXECUTION_EMULATION_ENABLED: "false"
       run: make ci
 
     - name: Run integration tests

@@ -5,6 +5,10 @@ description = "FERRY backend API"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",
+    # FastAPI 0.165.1 still calls opentelemetry._logs.get_logger with the
+    # pre-1.46 positional signature. Keep the API version compatible until
+    # FastAPI handles the newer signature.
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.32",
     "sqlalchemy>=2.0,<2.1",
     "alembic>=1.14",

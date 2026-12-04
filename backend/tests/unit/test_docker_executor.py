@@ -206,6 +206,84 @@ class TestDockerExecutorHardening:
         assert volumes["/data/source.csv"]["mode"] == "ro"
 
 
+class TestEmulationMounts:
+    def _assets(self, tmp_path: Path, monkeypatch):
+        from app.core.config import settings
+
+        binary = tmp_path / "qemu-x86_64-static"
+        binary.write_bytes(b"qemu")
+        binfmt_dir = tmp_path / "qemu-binfmt"
+        binfmt_dir.mkdir()
+        config = tmp_path / "qemu.conf"
+        config.write_text(":qemu-x86_64:M::...")
+        monkeypatch.setattr(settings, "execution_emulation_qemu_binary", str(binary))
+        monkeypatch.setattr(settings, "execution_emulation_binfmt_dir", str(binfmt_dir))
+        monkeypatch.setattr(settings, "execution_emulation_binfmt_config", str(config))
+        return binary, binfmt_dir, config
+
+    def test_workflow_emulation_mounts_qemu_assets(self, tmp_path, monkeypatch):
+        self._assets(tmp_path, monkeypatch)
+        executor, client, _ = _executor()
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            executor.run(
+                image="test:latest",
+                analysis_dir=tmp_path,
+                command=["python", "run.py"],
+                mounts=[],
+                output_dir=tmp_path / "out",
+                timeout=60,
+                env={},
+                runtime="sysbox-runc",
+                user="root",
+                scratch_dir=tmp_path / "scratch",
+                workflow=True,
+                emulation_platform="linux/amd64",
+            )
+
+        kwargs = client.containers.create.call_args.kwargs
+        volumes = kwargs["volumes"]
+        assert any(
+            volume["bind"] == "/opt/ferry/emulation/qemu-x86_64-static"
+            for volume in volumes.values()
+        )
+        assert any(
+            volume["bind"] == "/opt/ferry/emulation/qemu-binfmt"
+            for volume in volumes.values()
+        )
+        assert any(
+            volume["bind"] == "/opt/ferry/emulation/qemu.conf"
+            for volume in volumes.values()
+        )
+        assert kwargs["environment"]["FERRY_EMULATION_PLATFORM"] == "linux/amd64"
+        assert kwargs["environment"]["FERRY_QEMU_HANDLER"] == "qemu-x86_64"
+
+    def test_standard_execution_does_not_mount_qemu_assets(self, tmp_path):
+        executor, client, _ = _executor()
+        with (
+            patch.object(executor, "_put_directory"),
+            patch.object(executor, "_extract_output"),
+        ):
+            executor.run(
+                image="test:latest",
+                analysis_dir=tmp_path,
+                command=["python", "run.py"],
+                mounts=[],
+                output_dir=tmp_path / "out",
+                timeout=60,
+                env={},
+                emulation_platform="linux/amd64",
+            )
+
+        volumes = client.containers.create.call_args.kwargs["volumes"]
+        assert not any(
+            volume["bind"].startswith("/opt/ferry/emulation/")
+            for volume in volumes.values()
+        )
+
+
 class TestCappedStream:
     def test_returns_full_text_under_limit(self):
         text, truncated = read_capped_stream(iter([b"hello ", b"world"]), 100)

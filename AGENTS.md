@@ -48,6 +48,7 @@ scripts/
   restore.sh        Restore from backup
   healthcheck.sh    Service health verification
   platform.sh       Execution-environment abstraction layer
+  setup-emulation.sh  QEMU user-mode and binfmt provisioning
   orbstack.sh       OrbStack VM helpers
   multipass.sh      Multipass VM helpers
   seed-*.sh         Institutional seeding (admin, terms, personas, developer, demo)
@@ -280,6 +281,11 @@ The `PUBLIC_URL_HOST` variable is derived from `FERRY_REACHABLE_URL` at runtime 
   (`execution_mem_limit`, `execution_cpu_limit`, `execution_pids_limit`, `max_output_size_mb`)
 - All archives (bundle uploads, container outputs) are treated as untrusted:
   symlinks rejected, path traversal blocked, decompression size limited
+- Foreign-architecture execution is host-configurable and enabled by default:
+  native images are preferred; `linux/amd64` images may run under QEMU. The
+  workflow entrypoint probes the host's inner-daemon support and, when needed,
+  uses a privileged helper to register the namespaced binfmt handler inside
+  Sysbox. The host can opt out with `EXECUTION_EMULATION_ENABLED=false`
 
 ### Identity model
 
@@ -666,6 +672,8 @@ An HTTP middleware logs each request after completion:
 - **Researcher artefacts** (Projects, Analysis Bundles, Execution Requests) are created by users through the application. Projects have members (ProjectMembership) in addition to the owner/creator.
 - **Internal system artefacts** (AIBundleReview, BuildRequest, ExecutionImage, OutputSet) are created by background tasks and workers during platform operation.
 - **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`, where `dependency_hash` includes the environment's runtime identity (`runtime:image_reference[:digest]`) for institutional and custom builds alike. Environment images are tagged by runtime version (e.g. `ferry/python-3.13:3.13.18`), so replacing a runtime invalidates the images built from its predecessor.
+
+**Nextflow image platform resolution.** Before building a workflow execution image, the builder resolves each declared task image against the execution host architecture. It prefers the native variant; when none exists it falls back to `EXECUTION_EMULATION_PLATFORM` (default `linux/amd64`) if `EXECUTION_EMULATION_ENABLED` is true. The pulled image's architecture is verified after pull, because a single-manifest registry image may be returned for any requested platform. Resolved platforms, registry digests, and emulated platforms are stored on `ExecutionImage`; the platform and emulation state are recorded in execution audit metadata and `execution_metadata.json`. `ferry.yml` may carry an optional `platform` override (`auto` default, `native`, or an explicit OS/architecture); normal bundles omit it.
 - **Auth framework** (capabilities, roles, role–capability mappings) is seeded by `auth_framework_seeder.seed_auth_framework()` on first use (idempotent).
 - **Demo workspace** (optional) can be created by `seed-demo` CLI command — a development tool, not application startup logic.
 - **Manifest directories** (`RESOURCE_MANIFEST_DIR`, `ENVIRONMENT_MANIFEST_DIR`) are deployment configuration, not application defaults. Docker Compose sets them for development; production points them elsewhere.
@@ -823,6 +831,7 @@ make test         # run tests
 **Infrastructure** (from repo root):
 - `./scripts/init-config.sh` — initialise application configuration (`.env`, secrets)
 - `./scripts/setup-certs.sh` — generate TLS certificates
+- `./scripts/setup-emulation.sh` — install QEMU user-mode and binfmt assets (host opt-out via `EXECUTION_EMULATION_ENABLED=false`)
 - `./scripts/bootstrap.sh` — platform boot only (build, start, wait, health)
 - `./scripts/install.sh` — first-time install (clone repo + bootstrap)
 - `./scripts/upgrade.sh` — application upgrade

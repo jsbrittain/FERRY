@@ -35,6 +35,29 @@ else
   echo "         Install with: sudo ./scripts/setup-sysbox.sh"
 fi
 
+# Check foreign-architecture emulation. It is enabled by default; a host can
+# opt out when it only wants native images.
+EMULATION_ENABLED="${EXECUTION_EMULATION_ENABLED:-true}"
+if [ -z "${EXECUTION_EMULATION_ENABLED:-}" ] && [ -f "$FERRY_HOME/.env" ]; then
+  ENV_EMULATION="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' "$FERRY_HOME/.env" | tail -1)"
+  [ -n "$ENV_EMULATION" ] && EMULATION_ENABLED="$ENV_EMULATION"
+fi
+if [ "${EMULATION_ENABLED,,}" != "false" ]; then
+  KERNEL_BASE="$(uname -r | cut -d- -f1)"
+  if [ "$(printf '%s\n%s\n' "$KERNEL_BASE" "6.7" | sort -V | head -1)" != "6.7" ]; then
+    echo "  [FAIL] Emulation: kernel $(uname -r) lacks Sysbox binfmt namespacing (needs 6.7+)"
+    ERRORS=$((ERRORS + 1))
+  elif [ -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ] &&
+       [ -e /usr/bin/qemu-x86_64-static ] &&
+       [ -e /usr/lib/binfmt.d/qemu-x86_64.conf ]; then
+    echo "  [PASS] Emulation: QEMU x86_64 registered"
+  else
+    echo "  [FAIL] Emulation enabled but QEMU x86_64 is not provisioned"
+    echo "         Run: sudo ./scripts/setup-emulation.sh"
+    ERRORS=$((ERRORS + 1))
+  fi
+fi
+
 # Check execution-store headroom. The API reports the same floor as degraded,
 # and the worker refuses to start new work below it.
 MIN_FREE_DISK_GB="${MIN_FREE_DISK_GB:-5}"

@@ -126,9 +126,14 @@ def build_output_zip(output_set: OutputSet, zip_path: Path) -> None:
                     relative = fpath.relative_to(output_dir)
                     zf.write(str(fpath), str(relative))
 
+        execution_image = execution_request.analysis_bundle.execution_image
         metadata = {
             "execution_request_id": str(execution_request.id),
             "execution_request_name": execution_request.name,
+            "image_platforms": getattr(execution_image, "platforms", {}) or {},
+            "image_digests": getattr(execution_image, "image_digests", {}) or {},
+            "emulated_platforms": getattr(execution_image, "emulated_platforms", [])
+            or [],
             "output_files": [
                 {"filename": o.filename, "size": o.size} for o in output_set.outputs
             ],

@@ -77,6 +77,25 @@ if ! docker info 2>/dev/null | grep -q "sysbox-runc"; then
   fi
 fi
 
+# Ensure foreign-architecture emulation is present when enabled.
+EMULATION_ENABLED="${EXECUTION_EMULATION_ENABLED:-}"
+if [ -z "$EMULATION_ENABLED" ]; then
+  EMULATION_ENABLED="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+fi
+if [ "${EMULATION_ENABLED:-true}" != "false" ]; then
+  echo "Checking foreign-architecture emulation..."
+  if [ ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ]; then
+    if [ "$(id -u)" -eq 0 ]; then
+      ./scripts/setup-emulation.sh
+    elif sudo -n true 2>/dev/null; then
+      sudo -n ./scripts/setup-emulation.sh
+    else
+      echo "  [WARN] Emulation is enabled but QEMU is not installed." >&2
+      echo "         Install with: sudo ./scripts/setup-emulation.sh" >&2
+    fi
+  fi
+fi
+
 # Rebuild application images
 echo "Rebuilding application images..."
 docker compose -f "$COMPOSE_FILE" build
