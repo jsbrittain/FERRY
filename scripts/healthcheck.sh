@@ -37,8 +37,8 @@ fi
 
 # Check foreign-architecture emulation. It is enabled by default; a host can
 # opt out when it only wants native images.
-EMULATION_ENABLED="true"
-if [ -f "$FERRY_HOME/.env" ]; then
+EMULATION_ENABLED="${EXECUTION_EMULATION_ENABLED:-true}"
+if [ -z "${EXECUTION_EMULATION_ENABLED:-}" ] && [ -f "$FERRY_HOME/.env" ]; then
   ENV_EMULATION="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' "$FERRY_HOME/.env" | tail -1)"
   [ -n "$ENV_EMULATION" ] && EMULATION_ENABLED="$ENV_EMULATION"
 fi

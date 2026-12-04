@@ -78,7 +78,10 @@ if ! docker info 2>/dev/null | grep -q "sysbox-runc"; then
 fi
 
 # Ensure foreign-architecture emulation is present when enabled.
-EMULATION_ENABLED="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+EMULATION_ENABLED="${EXECUTION_EMULATION_ENABLED:-}"
+if [ -z "$EMULATION_ENABLED" ]; then
+  EMULATION_ENABLED="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+fi
 if [ "${EMULATION_ENABLED:-true}" != "false" ]; then
   echo "Checking foreign-architecture emulation..."
   if [ ! -e /proc/sys/fs/binfmt_misc/qemu-x86_64 ]; then

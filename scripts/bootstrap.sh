@@ -118,7 +118,12 @@ run_sysbox_setup
 ###############################################################################
 run_emulation_setup() {
     local enabled
-    enabled="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+    # An explicit environment override wins (used by native CI, which does not
+    # run the Sysbox workflow class and cannot install QEMU on the runner).
+    enabled="${EXECUTION_EMULATION_ENABLED:-}"
+    if [ -z "$enabled" ]; then
+        enabled="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+    fi
     if [ "${enabled:-true}" = "false" ]; then
         echo "  Emulation disabled by host configuration; skipping QEMU setup."
         return
