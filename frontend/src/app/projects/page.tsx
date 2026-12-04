@@ -14,7 +14,7 @@ interface ProjectCounts {
   awaitingApproval: number;
   ready: number;
   running: number;
-  awaitingRelease: number;
+  awaitingReview: number;
   released: number;
 }
 
@@ -27,7 +27,7 @@ const STATES: {
   { key: "awaitingApproval", label: "Awaiting Approval", section: "analysis" },
   { key: "ready", label: "Ready", section: "analysis" },
   { key: "running", label: "Running", section: "jobs" },
-  { key: "awaitingRelease", label: "Awaiting Release", section: "outputs" },
+  { key: "awaitingReview", label: "Awaiting Review", section: "outputs" },
   { key: "released", label: "Released", section: "outputs" },
 ];
 
@@ -83,7 +83,7 @@ export default function ProjectsPage() {
           awaitingApproval: project.counts.awaiting_approval,
           ready: project.counts.ready,
           running: project.counts.running,
-          awaitingRelease: project.counts.awaiting_release,
+          awaitingReview: project.counts.awaiting_review,
           released: project.counts.released,
         };
       }

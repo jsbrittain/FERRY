@@ -135,8 +135,8 @@ async function loadMaintainer(): Promise<SectionData> {
     ).length;
 
     const outputSets = await getAdminOutputSets();
-    const pendingReleaseCount = outputSets.filter(
-      (o) => o.status === "approved",
+    const pendingReviewCount = outputSets.filter(
+      (o) => o.status === "pending_review",
     ).length;
 
     const executions = await getAdminExecutionRequests();
@@ -152,11 +152,11 @@ async function loadMaintainer(): Promise<SectionData> {
         value: buildFailures,
       });
     }
-    if (pendingReleaseCount > 0) {
+    if (pendingReviewCount > 0) {
       items.push({
-        label: "Pending Releases",
+        label: "Pending Output Reviews",
         href: "/admin/outputs",
-        value: pendingReleaseCount,
+        value: pendingReviewCount,
       });
     }
     if (runningCount > 0) {
@@ -171,7 +171,7 @@ async function loadMaintainer(): Promise<SectionData> {
       title: "Operations",
       empty:
         buildFailures === 0 &&
-        pendingReleaseCount === 0 &&
+        pendingReviewCount === 0 &&
         runningCount === 0,
       emptyMessage: "All systems operational.",
       items,

@@ -163,8 +163,7 @@ After execution completes, an **Output Set** is created in **PENDING_REVIEW** st
 ### The approval pipeline
 
 1. **PENDING_REVIEW** — Execution completed. Moderators inspect the outputs.
-2. **APPROVED** — Moderator has determined the outputs are safe to release.
-3. **RELEASED** — A Release Package ZIP has been created and is available for download.
+2. **RELEASED** — A moderator has approved the outputs. The Release Package ZIP has been created and is available for download.
 
 ### Downloading outputs
 

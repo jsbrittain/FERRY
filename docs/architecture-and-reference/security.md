@@ -108,7 +108,7 @@ The capability vocabulary includes 21 capabilities defined in
 
 `project.manage`, `project.members.manage`, `project.resources.manage`,
 `bundle.create`, `bundle.submit`, `bundle.review`, `execution.run`,
-`execution.read`, `execution.cancel`, `output.review`, `output.release`,
+`execution.read`, `execution.cancel`, `output.review`, `output.release` (reserved),
 `environment.manage`, `data.manage`, `user.manage`, `user.read`,
 `terms.manage`, `settings.manage`, `audit.read`, `build.customize`,
 `governance.self_regulate`
@@ -134,8 +134,7 @@ execution requests.
 
 ```
 Execution completes → Output Set PENDING_REVIEW
-Moderator approves → APPROVED
-Moderator releases → RELEASED (ZIP package created)
+Moderator approves → RELEASED (ZIP package created, results available)
 Researcher downloads ZIP
 ```
 

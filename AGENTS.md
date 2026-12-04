@@ -315,7 +315,7 @@ Capability vocabulary (defined in `app.models.capability.Capability` enum):
 | `execution.read` | View execution requests and their status (admin) |
 | `execution.cancel` | Cancel pending or running executions |
 | `output.review` | Approve/reject output sets |
-| `output.release` | Release output sets to researchers |
+| `output.release` | Reserved for a future release split; output approval now releases automatically |
 | `environment.manage` | Manage execution environments |
 | `data.manage` | Manage data resources |
 | `user.manage` | Manage user accounts (create, update, delete) |
@@ -447,7 +447,7 @@ Execution events record the externally significant outcomes of running approved 
 
 #### Output
 
-Output events record the governance lifecycle of execution results, mirroring the two-stage approval pattern. The release of an output set is the terminal governance decision that makes results available to researchers.
+Output events record the governance lifecycle of execution results. Approval is the human governance decision; it also performs the release, so `output_set.approved` and `output_set.released` are emitted together for one action. The separate release operation is retained internally in case the governance model is split again.
 
 - `output_set.created`
 - `output_set.approved`
@@ -509,7 +509,8 @@ Every `/api/admin/*` endpoint enforces a capability check. The requirements are:
 | `POST /admin/bundles/{id}/approve`, `/reject` | `bundle.review` |
 | `POST /admin/bundles/{id}/supersede` | `bundle.review` (unless owner) |
 | `POST /admin/output-sets/{id}/approve`, `/reject` | `output.review` |
-| `POST /admin/output-sets/{id}/release` | `output.release` |
+
+Approval also creates the release package and releases the output set; there is no separate public release endpoint.
 
 All project-scoped endpoints additionally enforce `require_project_membership` and appropriate capabilities (`project.manage`, `bundle.create`, `bundle.submit`, `execution.run`, `project.members.manage`, `project.resources.manage`).
 
@@ -674,7 +675,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is a UI concept derived from the role. The policy layer never consults personas or roles — it only checks capabilities.
@@ -748,10 +749,10 @@ The build is part of the submission-to-execution pipeline and is invisible to re
 
 #### 3. Governed Execution Workflow
 
-Approved bundles execute against governed data resources in isolated containers. Outputs pass through two-stage human review before release.
+Approved bundles execute against governed data resources in isolated containers. Outputs pass through human review; approving an Output Set also releases it to the researcher.
 
 ```
-Bundle approved → Execution requested → Worker executes → Output Set → Review → Release
+Bundle approved → Execution requested → Worker executes → Output Set → Review (approve and release) → Available
 ```
 
 ### Notification Architecture
@@ -763,7 +764,7 @@ The platform sends responsibility-transfer email notifications to keep the right
 | Event | Recipients | Content |
 |-------|------------|---------|
 | `bundle.submitted` | Project members with `bundle.review` capability (excluding the submitter) | Project name, bundle name, submitter, review link |
-| `output.released` | Execution requester and bundle creator (excluding the releaser) | Project name, bundle name, results link |
+| `output.released` | Execution requester and bundle creator (excluding the approver) | Project name, bundle name, results link |
 
 #### Design Principles
 
@@ -930,7 +931,7 @@ Milestone 23 introduces a three-tier acceptance test framework, organised under 
 frontend/e2e/
 ├── acceptance/                    # Tier 1: Persona Acceptance
 │   ├── administrator.spec.ts      Proves the admin can manage users, terms, etc.
-│   ├── maintainer.spec.ts         Proves the maintainer can manage environments, release outputs
+│   ├── maintainer.spec.ts         Proves the maintainer can manage environments and approve outputs
 │   ├── moderator.spec.ts          Proves the moderator can review bundles and outputs
 │   └── researcher.spec.ts         Proves the researcher can create projects, bundles, run analyses
 ├── institution/                   # Tier 2: Institutional Acceptance
@@ -947,7 +948,7 @@ frontend/e2e/
 Each persona test validates that a specific institutional role can complete its assigned responsibilities through the UI. These tests do not re-validate the full pipeline — they prove capability boundaries are correctly enforced.
 
 - **Administrator**: create users, publish terms, view audit log
-- **Maintainer**: manage environments, create projects with custom builds, release outputs
+- **Maintainer**: manage environments, create projects with custom builds, approve outputs
 - **Moderator**: review and approve/reject bundles and output sets
 - **Researcher**: create projects, create bundles, submit for review
 
@@ -972,11 +973,10 @@ The institutional acceptance test (`frontend/e2e/institution/canonical.spec.ts`)
 8. Approving the bundle (SUBMITTED → APPROVED_FOR_EXECUTION)
 9. Running the analysis
 10. Waiting for PENDING → RUNNING → COMPLETED status transition
-11. Approving the Output Set (PENDING_REVIEW → APPROVED)
-12. Releasing the Output Set (APPROVED → RELEASED), creating the Release Package ZIP
-13. Downloading the Release Package
-14. Verifying the ZIP contains the expected output file (`summary.csv`) and execution metadata (`execution_metadata.json`)
-15. Verifying audit events are visible in the admin Audit Log for each governance action
+11. Approving the Output Set (PENDING_REVIEW → RELEASED), creating the Release Package ZIP
+12. Downloading the Release Package
+13. Verifying the ZIP contains the expected output file (`summary.csv`) and execution metadata (`execution_metadata.json`)
+14. Verifying audit events are visible in the admin Audit Log for each governance action
 
 This is a system test — not UI, not API — covering frontend, backend, database, worker, Docker executor, provider abstraction, runtime contract, output registration, download endpoint, and audit ledger.
 
@@ -987,7 +987,7 @@ make playwright    # run the institutional acceptance test
 
 #### Tier 3 — Execution Environment Acceptance
 
-Each execution environment acceptance test verifies that a published EE honours its execution contract. These tests validate that the environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here.
+Each execution environment acceptance test verifies that a published EE honours its execution contract. These tests validate that the environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here.
 
 ```bash
 make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts

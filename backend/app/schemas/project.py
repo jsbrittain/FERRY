@@ -27,7 +27,7 @@ class ProjectCountsRead(BaseModel):
     awaiting_approval: int = 0
     ready: int = 0
     running: int = 0
-    awaiting_release: int = 0
+    awaiting_review: int = 0
     released: int = 0
 
 

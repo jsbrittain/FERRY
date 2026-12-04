@@ -17,6 +17,7 @@ def approve_output_set(db: Session, output_set: OutputSet) -> OutputSet:
             f"Cannot approve output set in state: {_status_str(output_set.status)}"
         )
     output_set.status = OutputSetStatus.APPROVED
+    output_set.approved_at = datetime.now(timezone.utc)
     return output_set
 
 
@@ -47,4 +48,16 @@ def release_output_set(db: Session, output_set: OutputSet) -> OutputSet:
         )
     create_release_package(output_set)
     output_set.status = OutputSetStatus.RELEASED
+    output_set.released_at = datetime.now(timezone.utc)
     return output_set
+
+
+def approve_and_release_output_set(db: Session, output_set: OutputSet) -> OutputSet:
+    """Approve and release as one governance action.
+
+    Approval remains the decision a human makes. The two service functions are
+    kept separate so release can become an independent step again if the
+    governance model changes.
+    """
+    approve_output_set(db, output_set)
+    return release_output_set(db, output_set)

@@ -4,36 +4,32 @@ Task-oriented documentation for maintainers using FERRY.
 
 ## Who is a Maintainer?
 
-A maintainer has all moderator capabilities plus the authority to release output sets, manage execution environments, manage data resources, and use the Custom Build strategy for analysis bundles.
+A maintainer has all moderator capabilities plus the authority to manage execution environments, manage data resources, and use the Custom Build strategy for analysis bundles.
 
 Maintainers bridge the gap between institutional governance and platform operations. They can perform every action in the research lifecycle except user management and terms management (which require administrator-level capabilities).
 
 ## Capabilities
 
 All moderator capabilities, plus:
-- **Release outputs**: transition output sets from APPROVED to RELEASED, creating the downloadable Release Package
+- **Approve output sets**: approval creates the Release Package and releases the outputs
 - **Manage execution environments**: view and oversee the environment catalogue
 - **Manage data resources**: view and oversee the resource catalogue
 - **Custom Build**: create analysis bundles using the Custom Build strategy
 
-## Releasing output sets
+## Output release
 
-After a moderator has approved an Output Set (transitioned to **APPROVED**), it is ready for release.
+Output release is part of output approval. When a moderator or maintainer approves an Output Set:
 
-### The release process
+1. The platform creates a Release Package ZIP containing the output files and execution metadata.
+2. The Output Set transitions to **RELEASED**.
+3. The Release Package becomes available for researcher download.
+4. The researcher receives an email notification that results are available.
 
-1. Navigate to the approved Output Set.
-2. Click **Release**.
-3. The platform creates a Release Package ZIP containing the output files and execution metadata.
-4. The Output Set transitions to **RELEASED** status.
-5. The Release Package becomes available for researcher download.
-6. The researcher receives an email notification that results are available.
-
-Release is a terminal action. Once released, the Output Set cannot be modified or retracted. If the outputs are later found to be inappropriate, the Release Package can be removed from the researcher download (but the audit record remains).
+Approval is the decision to distribute the results; there is no separate release action.
 
 ### Release considerations
 
-- Releasing is an **irreversible** governance action. Only release when you are certain the outputs are appropriate.
+- Approving an Output Set is an **irreversible** governance action. Only approve when you are certain the outputs are appropriate.
 - The Release Package is the sole delivery mechanism for research results.
 - Released output sets should be archived externally for compliance (see [Backup & Recovery](../administrator-guide/backup-and-recovery.md)).
 

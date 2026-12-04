@@ -11,7 +11,6 @@ import {
   getGovernanceStatus,
   approveOutputSet,
   rejectOutputSet,
-  releaseOutputSet,
   triggerOutputSetAiReview,
   getAdminOutputSetFileContent,
   getAuditEvents,
@@ -44,8 +43,6 @@ function statusBadge(status: string): { background: string; color: string; label
   switch (status) {
     case "pending_review":
       return { background: "#fff3e0", color: "#e65100", label: "Pending Review" };
-    case "approved":
-      return { background: "#e3f2fd", color: "#1565c0", label: "Approved" };
     case "rejected":
       return { background: "#f8d7da", color: "#721c24", label: "Rejected" };
     case "released":
@@ -58,7 +55,6 @@ function statusBadge(status: string): { background: string; color: string; label
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
   { key: "pending_review", label: "Pending Review" },
-  { key: "approved", label: "Approved" },
   { key: "rejected", label: "Rejected" },
   { key: "released", label: "Released" },
 ];
@@ -726,28 +722,6 @@ export default function GovernanceOutputsPage() {
                       </div>
                     </div>
                   )}
-                  {os?.status === "approved" && user?.capabilities.includes("output.release") && (
-                    <div style={{ paddingTop: "var(--spacing-md)" }}>
-                      {govStatus?.prevent_self_moderation === true
-                        && os.requested_by_id === user?.id
-                        && !user?.capabilities.includes("governance.self_regulate") ? (
-                        <span style={{ color: "var(--color-text-secondary)", fontSize: "0.85rem", fontStyle: "italic" }}>
-                          Independent release required. You requested
-                          this execution. Another authorised moderator
-                          must authorise release of its outputs.
-                        </span>
-                      ) : (
-                        <button
-                          className="btn btn-sm"
-                          style={{ background: "var(--color-primary, #1976d2)", color: "#fff", border: "none" }}
-                          onClick={() => handleAction(osId, releaseOutputSet)}
-                          disabled={actionLoading}
-                        >
-                          {actionLoading ? "Processing…" : "Release"}
-                        </button>
-                      )}
-                    </div>
-                  )}
                 </section>
               </div>
             </div>
@@ -786,18 +760,20 @@ export default function GovernanceOutputsPage() {
 
       {approveTarget && (
         <ConfirmationDialog
-          title="Approve Output Set?"
+          title="Approve and Release Output Set?"
           message={
             <span>
-              This Output Set will be approved for release.
+              This Output Set will be approved and released immediately.
+              The release package will be created and the researchers will be
+              notified.
               <br /><br />
-              Confirm that you are satisfied the reviewed outputs
-              are ready to proceed to the release stage.
+              Confirm that you are satisfied the reviewed outputs are safe to
+              distribute.
               <br /><br />
               <strong>You are making an institutional governance decision.</strong>
             </span>
           }
-          confirmLabel="Approve Output Set"
+          confirmLabel="Approve and Release"
           onConfirm={() => {
             const id = approveTarget;
             setApproveTarget(null);

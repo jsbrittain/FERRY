@@ -6,6 +6,7 @@ import pytest
 
 from app.models.output_set import OutputSet, OutputSetStatus
 from app.workflow.output_set import (
+    approve_and_release_output_set,
     approve_output_set,
     reject_output_set,
     release_output_set,
@@ -25,6 +26,8 @@ def pending_output_set():
     s.rejection_reason = None
     s.rejected_by_id = None
     s.rejected_at = None
+    s.approved_at = None
+    s.released_at = None
     return s
 
 
@@ -35,6 +38,7 @@ def approved_output_set():
     s.status = OutputSetStatus.APPROVED
     s.release_package_path = None
     s.release_package_size = None
+    s.released_at = None
     return s
 
 
@@ -99,6 +103,7 @@ class TestApproveOutputSet:
     def test_approve_from_pending(self, mock_db, pending_output_set):
         result = approve_output_set(mock_db, pending_output_set)
         assert result.status == OutputSetStatus.APPROVED
+        assert isinstance(result.approved_at, datetime)
 
     def test_approve_from_approved_fails(self, mock_db, approved_output_set):
         with pytest.raises(
@@ -114,6 +119,7 @@ class TestReleaseOutputSet:
     ):
         result = release_output_set(mock_db, approved_output_set)
         assert result.status == OutputSetStatus.RELEASED
+        assert isinstance(result.released_at, datetime)
         mock_create_release_package.assert_called_once_with(approved_output_set)
 
     def test_release_from_pending_fails(self, mock_db, pending_output_set):
@@ -121,3 +127,25 @@ class TestReleaseOutputSet:
             ValueError, match="Cannot release output set in state: pending_review"
         ):
             release_output_set(mock_db, pending_output_set)
+
+
+class TestApproveAndReleaseOutputSet:
+    @patch("app.workflow.output_set.create_release_package")
+    def test_approval_releases_immediately(
+        self, mock_create_release_package, mock_db, pending_output_set
+    ):
+        result = approve_and_release_output_set(mock_db, pending_output_set)
+        assert result.status == OutputSetStatus.RELEASED
+        assert isinstance(result.approved_at, datetime)
+        assert isinstance(result.released_at, datetime)
+        mock_create_release_package.assert_called_once_with(pending_output_set)
+
+    @patch("app.workflow.output_set.create_release_package")
+    def test_release_failure_does_not_skip_approval_validation(
+        self, mock_create_release_package, mock_db, approved_output_set
+    ):
+        with pytest.raises(
+            ValueError, match="Cannot approve output set in state: approved"
+        ):
+            approve_and_release_output_set(mock_db, approved_output_set)
+        mock_create_release_package.assert_not_called()
