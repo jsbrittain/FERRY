@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     # New work is not started below this free-space floor. The health endpoint
     # reports a degraded state and the worker leaves queued work pending.
     min_free_disk_gb: int = 5
+    # Working output directories are removed this many days after release or
+    # rejection. Release packages are retained separately.
+    gc_output_retention_days: int = 30
+    # Unreferenced output/staging directories are collected after this grace
+    # period, avoiding a race with a just-created in-flight directory.
+    gc_orphan_grace_hours: int = 24
     analysis_bundle_root: str = ""
     bundle_store_dir: str = "/var/lib/ferry/bundles"
     data_root: str = "/read-only-data"

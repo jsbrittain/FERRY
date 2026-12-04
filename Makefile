@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources dev test-backend test-execution test-limits test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -364,6 +364,13 @@ new-data-resource:
 # by database constraints.
 dev-prune-resources:
 	./scripts/platform.sh exec backend python -m app.cli resource-clean
+
+# Collect expired execution images and output working directories.
+# The worker has the Docker socket. Preview with:
+#   make prune GC_ARGS=--dry-run
+GC_ARGS ?=
+prune:
+	./scripts/platform.sh exec worker python -m app.cli gc $(GC_ARGS)
 
 # Full CI bootstrap (init, build, start, seed all).
 # CI runs on native Docker, so the execution context is established first: the

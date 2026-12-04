@@ -1371,6 +1371,18 @@ Cache lookup: (execution_environment_id, dependency_hash)
 
 The Build Strategy is recorded on the Analysis Bundle as explicit metadata (`build_strategy`). The dependency hash captures the content of both the dependency file and (for Custom Build) the custom Dockerfile. The `ExecutionImage` record captures the build outcome. Together, these provide a complete provenance chain for every execution image, regardless of strategy.
 
+### Retention and collection
+
+Execution images are retained while a submitted or approved bundle, or a pending
+or building build request, references them. Once no live reference remains, the
+image and its stale draft/terminal references are collected immediately.
+
+Output working directories are retained for 30 days after release or rejection;
+release packages are never collected. Unreferenced output and staging directories
+are collected after a 24-hour grace period. `ferry gc --dry-run` reports the work
+and `make prune` performs it in the worker container, where the Docker socket is
+available.
+
 ---
 
 ## Three Distinct Workflows
