@@ -78,13 +78,16 @@ done <<'FERRY_IMAGE_SPECS'
 __SPECS__
 FERRY_IMAGE_SPECS
 if [ "__HELPER__" = "1" ]; then
-    echo "== pulling native QEMU helper image"
+    echo "== pulling native QEMU helper and emulation probe images"
     docker pull __HELPER_IMAGE__
     docker tag __HELPER_IMAGE__ __HELPER_TAG__
+    docker pull --platform linux/amd64 __PROBE_IMAGE__
+    docker tag __PROBE_IMAGE__ __PROBE_TAG__
 fi
 echo "== saving task image tarball"
 if [ "__HELPER__" = "1" ]; then
-    docker save __IMAGES__ __HELPER_TAG__ | gzip -1 > /opt/ferry/images.tar.gz
+    docker save __IMAGES__ __HELPER_TAG__ __PROBE_TAG__ \
+        | gzip -1 > /opt/ferry/images.tar.gz
 else
     docker save __IMAGES__ | gzip -1 > /opt/ferry/images.tar.gz
 fi
@@ -105,6 +108,11 @@ sleep 900
 
 HELPER_IMAGE = "busybox:1.36"
 HELPER_TAG = "ferry/qemu-helper:local"
+# Native amd64 probe used by the workflow entrypoint to decide whether the
+# host already provides emulation (OrbStack) or the Sysbox-private binfmt
+# helper is required (Multipass and native Linux).
+PROBE_IMAGE = "amd64/busybox:1.36"
+PROBE_TAG = "ferry/emulation-probe:local"
 
 
 def _split_ref(ref: str) -> tuple[str, str]:
@@ -147,7 +155,7 @@ class NextflowBuilder(EnvironmentBuilder):
             "native": native_platform(),
             "emulation_enabled": settings.execution_emulation_enabled,
             "emulated_platform": emulated_platform(),
-            "pack_version": 4,
+            "pack_version": 6,
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -242,6 +250,8 @@ class NextflowBuilder(EnvironmentBuilder):
                 .replace("__HELPER__", "1" if helper_needed else "0")
                 .replace("__HELPER_IMAGE__", HELPER_IMAGE)
                 .replace("__HELPER_TAG__", HELPER_TAG)
+                .replace("__PROBE_IMAGE__", PROBE_IMAGE)
+                .replace("__PROBE_TAG__", PROBE_TAG)
                 .replace("__MARKER__", READY_MARKER)
             )
 

@@ -282,9 +282,10 @@ The `PUBLIC_URL_HOST` variable is derived from `FERRY_REACHABLE_URL` at runtime 
 - All archives (bundle uploads, container outputs) are treated as untrusted:
   symlinks rejected, path traversal blocked, decompression size limited
 - Foreign-architecture execution is host-configurable and enabled by default:
-  native images are preferred; `linux/amd64` images may run under QEMU, with a
-  privileged helper registering the namespaced binfmt handler inside Sysbox.
-  The host can opt out with `EXECUTION_EMULATION_ENABLED=false`
+  native images are preferred; `linux/amd64` images may run under QEMU. The
+  workflow entrypoint probes the host's inner-daemon support and, when needed,
+  uses a privileged helper to register the namespaced binfmt handler inside
+  Sysbox. The host can opt out with `EXECUTION_EMULATION_ENABLED=false`
 
 ### Identity model
 

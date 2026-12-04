@@ -46,6 +46,15 @@ function amd64Fixture(name: string): string {
   return fs.readFileSync(path.join(AMD64_FIXTURE_DIR, name), "utf-8");
 }
 
+// The acceptance host may be an arm64 VM (Multipass/OrbStack on Apple Silicon)
+// or a native amd64 Linux host. The native fixture asserts the architecture
+// inside the task so completion itself proves the image ran natively.
+const nativeArch = process.arch === "arm64" ? "aarch64" : "x86_64";
+const nativeParams = fixture("params/ferry.yml").replace(
+  "expected_arch: aarch64",
+  `expected_arch: ${nativeArch}`,
+);
+
 test("Nextflow workflow execution acceptance", async ({ page }) => {
   test.setTimeout(900_000);
   const TS = Date.now();
@@ -65,7 +74,7 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
     { name: "main.nf", content: fixture("main.nf") },
     { name: "nextflow.config", content: fixture("nextflow.config") },
     { name: "ferry.yml", content: fixture("ferry.yml") },
-    { name: "params/ferry.yml", content: fixture("params/ferry.yml") },
+    { name: "params/ferry.yml", content: nativeParams },
   ]);
 
   // The declared image set is reviewable state, not a file inside the zip.
@@ -182,7 +191,7 @@ test("Nextflow rejects a task memory request above the job budget", async () => 
     { name: "main.nf", content: fixture("main.nf") },
     { name: "nextflow.config", content: overBudgetConfig },
     { name: "ferry.yml", content: fixture("ferry.yml") },
-    { name: "params/ferry.yml", content: fixture("params/ferry.yml") },
+    { name: "params/ferry.yml", content: nativeParams },
   ]);
 
   await submitBundleAsResearcher(project.id, bundleId);

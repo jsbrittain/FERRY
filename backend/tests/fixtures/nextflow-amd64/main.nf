@@ -9,7 +9,9 @@ process architecture {
         path 'arch.txt'
     script:
     """
-    uname -m > arch.txt
+    arch=\$(uname -m)
+    test "\$arch" = "x86_64"
+    echo "\$arch" > arch.txt
     """
 }
 

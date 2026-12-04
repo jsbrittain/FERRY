@@ -12,9 +12,10 @@ nested daemon cannot start. Sysbox is installed by guest provisioning; see
 `scripts/bootstrap.sh` and `scripts/healthcheck.sh`.
 
 Foreign-architecture task images (for example `linux/amd64` on an arm64 guest)
-require QEMU user-mode support and Linux 6.7 or later. Sysbox namespaces
-`binfmt_misc`, so the entrypoint registers the handler inside a privileged
-nested helper before starting Nextflow. The host can disable this policy with
+require QEMU user-mode support and Linux 6.7 or later. The entrypoint probes
+whether the host already provides the foreign platform to the inner daemon. If
+it does not, the entrypoint registers the handler inside a privileged nested
+helper before starting Nextflow. The host can disable this policy with
 `EXECUTION_EMULATION_ENABLED=false`.
 
 ## Filesystem

@@ -218,9 +218,11 @@ The execution path has two independent requirements:
 
 - the Docker host must have the QEMU user-mode runtime and binfmt assets
   (`scripts/setup-emulation.sh`);
-- for the workflow class, Sysbox namespaces `binfmt_misc`, so a privileged
-  nested helper registers the handler inside the workflow container before
-  Nextflow starts. The helper is a trusted, preloaded image and has no network.
+- for the workflow class, Sysbox namespaces `binfmt_misc`. The entrypoint first
+  probes whether the host already provides foreign execution to the inner
+  daemon; if not, a privileged nested helper registers the handler inside the
+  workflow container before Nextflow starts. The helper is a trusted, preloaded
+  image and has no network.
 
 The helper is privileged only inside the Sysbox user namespace; it does not
 receive the host Docker socket. The outer workflow container retains
