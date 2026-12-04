@@ -10,9 +10,7 @@ A moderator has all researcher capabilities plus the authority to review and app
 
 All researcher capabilities, plus:
 - **Bundle review**: approve, reject, or supersede submitted bundles
-- **Output review**: approve or reject output sets pending release
-
-Moderators cannot release outputs (that requires the `output.release` capability, held by maintainers and administrators).
+- **Output review**: approve or reject output sets. Approval also releases the outputs and makes the Release Package available to the researcher.
 
 ## Reviewing bundles
 
@@ -65,7 +63,9 @@ From the homepage, moderators see **Output Sets Pending Review** as a quick acti
 
 ### Approving an output set
 
-Approval transitions the Output Set to **APPROVED** status. This means: *these outputs are safe to release*. The outputs are still not visible to the researcher — a maintainer or administrator must perform the Release action.
+Approval is the final governance decision. It creates the Release Package ZIP, transitions the Output Set to **RELEASED**, and makes the results available to the researcher. The researcher is notified.
+
+Approval means: *these outputs are safe to distribute*. There is no separate release step.
 
 ### Rejecting an output set
 
@@ -81,6 +81,7 @@ All review actions are recorded in the audit ledger:
 | Bundle rejected | `bundle.rejected` |
 | Bundle superseded | `bundle.superseded` |
 | Output set approved | `output_set.approved` |
+| Output set released by approval | `output_set.released` |
 | Output set rejected | `output_set.rejected` |
 
 Audit events include the actor (you), the governed resource, and a timestamp. They are immutable and append-only.
@@ -88,6 +89,6 @@ Audit events include the actor (you), the governed resource, and a timestamp. Th
 ## See also
 
 - [Researcher Guide](researcher.md) — how bundles and outputs look from the researcher side
-- [Maintainer Guide](maintainer.md) — output release and beyond
+- [Maintainer Guide](maintainer.md) — platform operations
 - [Architecture](../architecture-and-reference/architecture.md) — governance lifecycle
 - [Audit Events](../architecture-and-reference/architecture.md#output-set-governance) — audit event taxonomy

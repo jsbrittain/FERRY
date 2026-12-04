@@ -46,7 +46,7 @@ def project_counts(
             "awaiting_approval": 0,
             "ready": 0,
             "running": 0,
-            "awaiting_release": 0,
+            "awaiting_review": 0,
             "released": 0,
         }
         for project_id in project_ids
@@ -86,8 +86,8 @@ def project_counts(
         .filter(ExecutionRequest.project_id.in_(project_ids))
         .group_by(ExecutionRequest.project_id, OutputSet.status)
     ):
-        if status in (OutputSetStatus.PENDING_REVIEW, OutputSetStatus.APPROVED):
-            counts[project_id]["awaiting_release"] += total
+        if status is OutputSetStatus.PENDING_REVIEW:
+            counts[project_id]["awaiting_review"] += total
         elif status is OutputSetStatus.RELEASED:
             counts[project_id]["released"] += total
 

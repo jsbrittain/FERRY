@@ -98,7 +98,7 @@ Four persona acceptance tests, one per institutional role. Each validates that a
 |------|------|----------------|
 | `researcher.spec.ts` | researcher | Can create projects, create bundles, submit for review |
 | `moderator.spec.ts` | moderator | Can review and approve/reject bundles and output sets |
-| `maintainer.spec.ts` | maintainer | Can manage environments, create projects with custom builds, release outputs |
+| `maintainer.spec.ts` | maintainer | Can manage environments, create projects with custom builds, approve outputs |
 | `administrator.spec.ts` | admin | Can create users, publish terms, view audit log |
 
 These tests do not re-validate the full pipeline. They prove capability boundaries are correctly enforced and the UI surfaces the right actions for each role.
@@ -115,11 +115,10 @@ A single test (`frontend/e2e/institution/canonical.spec.ts`) that proves the ent
 6. Submit the bundle (DRAFT → SUBMITTED)
 7. Approve the bundle (SUBMITTED → APPROVED_FOR_EXECUTION)
 8. Run the analysis (PENDING → RUNNING → COMPLETED)
-9. Approve the Output Set (PENDING_REVIEW → APPROVED)
-10. Release the Output Set (APPROVED → RELEASED)
-11. Download the Release Package
-12. Verify the ZIP contains expected output + execution metadata
-13. Verify audit events are visible in the admin Audit Log
+9. Approve and release the Output Set (PENDING_REVIEW → RELEASED)
+10. Download the Release Package
+11. Verify the ZIP contains expected output + execution metadata
+12. Verify audit events are visible in the admin Audit Log
 
 This is a system test covering frontend, backend, database, worker, Docker executor, provider abstraction, runtime contract, output registration, download endpoint, and audit ledger.
 
@@ -134,7 +133,7 @@ Four execution environment acceptance tests, one per published environment. Each
 | `conda.spec.ts` | Conda | Can install conda dependencies, build image, execute, produce outputs |
 | `nextflow-25.10.spec.ts` | Nextflow 25.10 | Can preload declared images, run a nested workflow, and produce outputs |
 
-Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
+Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
 ### Feature e2e Tests
 

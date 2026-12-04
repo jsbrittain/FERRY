@@ -191,24 +191,10 @@ test("Canonical Workflow", async ({ page }) => {
   await expect(setRow).toBeVisible({ timeout: 30_000 });
   await setRow.getByRole("button", { name: "Inspect" }).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await page.getByRole("button", { name: "Approve Output Set", exact: true }).click();
-  await expect(setRow.getByText("Approved")).toBeVisible();
+  await page.getByRole("button", { name: "Approve and Release", exact: true }).click();
+  await expect(setRow.getByText("Released")).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
-
-  // ===================================================================
-  // 6b. MODERATOR — release output set via API
-  // ===================================================================
-  await page.request.post("/api/auth/login", { data: { email: moderatorEmail, password: "testpass123" } });
-  await page.request.post("/api/terms/platform/accept");
-  const modSetsResp = await page.request.get("/api/admin/output-sets");
-  const modSets = modSetsResp.ok() ? await modSetsResp.json() : [];
-  const targetSet = modSets.find(
-    (s: any) => s.execution_request_name?.includes(analysisName) && s.status === "approved",
-  );
-  if (!targetSet) throw new Error("Output set not found for release");
-  const releaseResp = await page.request.post(`/api/admin/output-sets/${targetSet.id}/release`);
-  if (!releaseResp.ok()) throw new Error(`Release failed: ${await releaseResp.text()}`);
 
   // ===================================================================
   // 7. RESEARCHER — download released outputs

@@ -163,16 +163,6 @@ class TestResearcherCapabilities:
         # Output set not found (checked before capability)
         assert response.status_code == 404
 
-    def test_cannot_release_output_set(
-        self, researcher_client, researcher_user, admin_user, project, db_session
-    ):
-        _add_to_project(db_session, project, researcher_user, admin_user.id)
-        response = researcher_client.post(
-            f"/api/admin/output-sets/{uuid.uuid4()}/release"
-        )
-        # Output set not found (checked before capability)
-        assert response.status_code == 404
-
     def test_cannot_manage_users(self, researcher_client):
         response = researcher_client.get("/api/admin/users")
         assert response.status_code == 403
@@ -185,7 +175,7 @@ class TestResearcherCapabilities:
 
 class TestModeratorCapabilities:
     """A Moderator should be able to review bundles and output sets, but NOT
-    release outputs, manage resources, or manage users."""
+    manage resources or users."""
 
     def test_cannot_manage_members(
         self, moderator_client, moderator_user, project, db_session
@@ -223,16 +213,6 @@ class TestModeratorCapabilities:
         )
         assert response.status_code == 404  # not found, but not 403
 
-    def test_cannot_release_output_set(
-        self, moderator_client, moderator_user, project, db_session
-    ):
-        _add_to_project(db_session, project, moderator_user, project.owner_id)
-        response = moderator_client.post(
-            f"/api/admin/output-sets/{uuid.uuid4()}/release"
-        )
-        # Output set not found (checked before capability)
-        assert response.status_code == 404
-
     def test_cannot_manage_users(self, moderator_client):
         response = moderator_client.get("/api/admin/users")
         assert response.status_code == 403
@@ -247,12 +227,12 @@ class TestMaintainerCapabilities:
     """A Maintainer should be able to perform all governance actions except
     user management."""
 
-    def test_release_nonexistent_output_set_returns_404(
+    def test_approve_nonexistent_output_set_returns_404(
         self, maintainer_client, maintainer_user, project, db_session
     ):
         _add_to_project(db_session, project, maintainer_user, project.owner_id)
         response = maintainer_client.post(
-            f"/api/admin/output-sets/{uuid.uuid4()}/release"
+            f"/api/admin/output-sets/{uuid.uuid4()}/approve"
         )
         assert response.status_code == 404
 
@@ -307,6 +287,6 @@ class TestAdminCapabilities:
         response = client.post(f"/api/admin/bundles/{bundle.id}/approve")
         assert response.status_code == 422  # transition, but not 403
 
-    def test_can_release_output_set(self, client, project, db_session):
-        response = client.post(f"/api/admin/output-sets/{uuid.uuid4()}/release")
+    def test_can_approve_output_set(self, client, project, db_session):
+        response = client.post(f"/api/admin/output-sets/{uuid.uuid4()}/approve")
         assert response.status_code == 404  # not found, but not 403

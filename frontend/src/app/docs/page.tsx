@@ -21,7 +21,7 @@ const docs = [
   {
     slug: "submission-workflow",
     title: "Submission Workflow",
-    description: "The end-to-end workflow from draft to approved output release.",
+    description: "The end-to-end workflow from draft to approved and released outputs.",
   },
   {
     slug: "governance-overview",

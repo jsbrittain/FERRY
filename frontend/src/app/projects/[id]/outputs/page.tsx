@@ -121,12 +121,6 @@ export default function ProjectOutputsPage() {
         </div>
       )}
 
-      {outputSet && outputSet.status === "approved" && (
-        <div className="card empty-state">
-          Outputs have been approved and are awaiting release.
-        </div>
-      )}
-
       {outputSet && outputSet.status === "released" && (
         <div>
           <div className="card" style={{ marginBottom: "var(--spacing-md)" }}>

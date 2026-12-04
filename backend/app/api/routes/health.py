@@ -4,6 +4,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app.core.config import settings
+from app.core.storage import disk_status
 from app.db.session import SessionLocal
 
 logger = logging.getLogger("ferry")
@@ -40,9 +41,12 @@ def health():
     except Exception as exc:
         logger.warning("Health check — redis unreachable: %s", exc)
 
-    all_ok = db_ok and redis_ok
+    storage = disk_status()
+    all_ok = db_ok and redis_ok and storage.ok
     return {
         "status": "ok" if all_ok else "degraded",
         "database": "connected" if db_ok else "disconnected",
         "redis": "connected" if redis_ok else "disconnected",
+        "storage": "ok" if storage.ok else "low",
+        "free_disk_gb": round(storage.free_gb, 1),
     }

@@ -18,7 +18,6 @@ const adminCapabilities = [
 const reviewCapabilities = [
   "bundle.review",
   "output.review",
-  "output.release",
 ];
 
 function hasAdminAccess(capabilities: string[]): boolean {

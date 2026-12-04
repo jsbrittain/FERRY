@@ -12,6 +12,7 @@ from app.services.ai_status_service import check_ai_status
 from app.services.demo_seeder import seed_demo_workspace
 from app.services.manifest_loader import load_resource_directory
 from app.services.resource_registration import register_from_manifest
+from app.services.retention_service import run_gc
 from app.services.terms_service import seed_terms
 from app.services.user_service import (
     create_user,
@@ -401,6 +402,41 @@ def resource_clean():
     print(f"\nRemoved: {len(removed)}  Skipped: {len(skipped)}  Errors: {len(errors)}")
 
 
+def gc_cmd():
+    args = sys.argv[2:]
+    dry_run = "--dry-run" in args
+    unknown = [arg for arg in args if arg != "--dry-run"]
+    if unknown:
+        print(f"Unknown option: {unknown[0]}")
+        print("Usage: ferry gc [--dry-run]")
+        sys.exit(1)
+
+    db = SessionLocal()
+    try:
+        report = run_gc(db, dry_run=dry_run)
+    except Exception as e:
+        print(f"gc: ERROR — {e}")
+        sys.exit(1)
+    finally:
+        db.close()
+
+    action = "would remove" if dry_run else "removed"
+    print(f"gc: {action} {len(report.images)} execution image(s)")
+    for image in report.images:
+        print(f"  image: {image}")
+    print(f"gc: {action} {len(report.output_sets)} output working directories")
+    for output_set in report.output_sets:
+        print(f"  output set: {output_set}")
+    print(f"gc: {action} {len(report.orphan_paths)} orphan path(s)")
+    for path in report.orphan_paths:
+        print(f"  orphan: {path}")
+    if report.errors:
+        print(f"gc: {len(report.errors)} error(s)")
+        for error in report.errors:
+            print(f"  error: {error}")
+        sys.exit(1)
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: ferry <command>")
@@ -408,7 +444,7 @@ def main():
             "Commands: seed-admin, seed-moderator, seed-maintainer, "
             "seed-researcher, seed-developer, seed-terms, seed-demo, "
             "create-user, resource-register-all, resource-register, "
-            "resource-clean"
+            "resource-clean, gc"
         )
         sys.exit(1)
 
@@ -440,6 +476,8 @@ def main():
         resource_register(sys.argv[2])
     elif command == "resource-clean":
         resource_clean()
+    elif command == "gc":
+        gc_cmd()
     else:
         print(f"Unknown command: {command}")
         sys.exit(1)

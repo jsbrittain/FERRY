@@ -80,6 +80,9 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `min_free_disk_gb` | `5` | Free-space floor for the execution store; below this the health endpoint is degraded and the worker leaves new work pending |
+| `gc_output_retention_days` | `30` | Days to keep working output directories after release or rejection. Release packages are retained. |
+| `gc_orphan_grace_hours` | `24` | Grace period before unreferenced output or staging directories are collected |
 | `execution_mem_limit` | `4g` | Hard memory limit per analysis container; container swap is disabled |
 | `execution_cpu_limit` | `2.0` | Maximum CPU cores per analysis container |
 | `execution_pids_limit` | `256` | Maximum process count per standard analysis container |
@@ -88,6 +91,20 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 
 Captured stdout and stderr are truncated at 1 MiB per stream. The truncation is
 recorded in the execution log.
+
+### Storage garbage collection
+
+Execution images are collected as soon as no submitted or approved bundle, and
+no pending or building build request, references them. Released and rejected
+output working directories are collected after `gc_output_retention_days`;
+release packages are retained. Preview the work with:
+
+```bash
+make prune GC_ARGS=--dry-run
+```
+
+Run it for real with `make prune`. The command executes in the worker container,
+which has the Docker socket required to remove images.
 
 ### Logging
 

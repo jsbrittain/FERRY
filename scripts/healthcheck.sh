@@ -19,13 +19,41 @@ fi
 
 # Check the workflow execution runtime (Sysbox), used by the Nextflow class.
 # Reported as a warning rather than a failure: the rest of the platform works
-# without it, and installations that have not provisioned it yet can still be
-# healthy. bootstrap.sh provisions it.
+# without it. Guest provisioning installs the pinned version; bootstrap is the
+# fallback for hosts that were provisioned before that.
+SYSBOX_VERSION="${SYSBOX_VERSION:-0.7.2}"
 if docker info 2>/dev/null | grep -q "sysbox-runc"; then
-  echo "  [PASS] Sysbox runtime (workflow execution)"
+  INSTALLED_SYSBOX="$(sysbox-runc --version 2>/dev/null | awk '/version:/ {print $2; exit}')"
+  if [ "$INSTALLED_SYSBOX" = "$SYSBOX_VERSION" ]; then
+    echo "  [PASS] Sysbox runtime ${INSTALLED_SYSBOX} (workflow execution)"
+  else
+    echo "  [WARN] Sysbox runtime ${INSTALLED_SYSBOX:-unknown} is registered; expected ${SYSBOX_VERSION}"
+    echo "         Reinstall with: sudo ./scripts/setup-sysbox.sh"
+  fi
 else
   echo "  [WARN] Sysbox runtime not registered — the Nextflow execution class cannot run"
   echo "         Install with: sudo ./scripts/setup-sysbox.sh"
+fi
+
+# Check execution-store headroom. The API reports the same floor as degraded,
+# and the worker refuses to start new work below it.
+MIN_FREE_DISK_GB="${MIN_FREE_DISK_GB:-5}"
+if [ -f "$FERRY_HOME/.env" ]; then
+  ENV_MIN="$(sed -n 's/^MIN_FREE_DISK_GB=//p' "$FERRY_HOME/.env" | tail -1)"
+  [ -n "$ENV_MIN" ] && MIN_FREE_DISK_GB="$ENV_MIN"
+fi
+OUTPUT_DIR="${OUTPUT_DIR:-/var/lib/ferry/outputs}"
+if [ -d "$OUTPUT_DIR" ]; then
+  AVAILABLE_KB="$(df -Pk "$OUTPUT_DIR" | awk 'NR==2 {print $4}')"
+  AVAILABLE_GB=$((AVAILABLE_KB / 1024 / 1024))
+  if [ "$AVAILABLE_GB" -ge "$MIN_FREE_DISK_GB" ]; then
+    echo "  [PASS] Execution storage: ${AVAILABLE_GB} GiB free (minimum ${MIN_FREE_DISK_GB} GiB)"
+  else
+    echo "  [FAIL] Execution storage: ${AVAILABLE_GB} GiB free, below minimum ${MIN_FREE_DISK_GB} GiB"
+    ERRORS=$((ERRORS + 1))
+  fi
+else
+  echo "  [WARN] Execution storage path not found: $OUTPUT_DIR"
 fi
 
 # Check compose file exists

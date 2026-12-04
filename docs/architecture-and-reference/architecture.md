@@ -248,7 +248,7 @@ Capability vocabulary:
 | `execution.read` | View execution requests and their status (admin) |
 | `execution.cancel` | Cancel pending or running executions |
 | `output.review` | Approve/reject output sets |
-| `output.release` | Release output sets to researchers |
+| `output.release` | Reserved for a future release split; output approval releases automatically |
 | `environment.manage` | Manage execution environments |
 | `data.manage` | Manage data resources |
 | `user.manage` | Manage user accounts (create, update, delete) |
@@ -267,7 +267,7 @@ Role templates:
 |------|-------------|
 | researcher | `project.manage`, `bundle.create`, `bundle.submit`, `execution.run` |
 | moderator | All researcher + `project.members.manage`, `project.resources.manage`, `bundle.review`, `output.review` |
-| maintainer | All moderator + `output.release`, `environment.manage`, `data.manage`, `build.customize` |
+| maintainer | All moderator + `output.release` (reserved), `environment.manage`, `data.manage`, `build.customize` |
 | admin | All capabilities |
 
 ### Advanced Permissions
@@ -297,7 +297,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is a UI concept derived from the role. The policy layer never consults personas or roles — it only checks capabilities.
@@ -316,9 +316,9 @@ The CLI (`python -m app.cli create-user`) remains available for scripting but is
 
 The capability model is validated through integration tests (`test_identity_api.py`) that verify each role's capability boundaries:
 
-- Researcher can create projects and bundles, submit for review, request execution. Cannot review/release outputs or manage users.
-- Moderator can review bundles and output sets. Cannot release outputs or manage users.
-- Maintainer can release outputs. Cannot manage users.
+- Researcher can create projects and bundles, submit for review, request execution. Cannot review outputs or manage users.
+- Moderator can review bundles and output sets; approving an output set releases it. Cannot manage users.
+- Maintainer can approve/release outputs through the same output review action. Cannot manage users.
 - Administrator can perform every capability.
 
 ---
@@ -471,9 +471,9 @@ Institutional reviewers approve, reject, or supersede the bundle. Approval is re
 
 Approved bundles are executed against governed data resources within isolated Docker containers. The worker processes execution requests sequentially.
 
-### Stage 6: Output Release
+### Stage 6: Output Approval and Release
 
-Execution outputs undergo a two-stage approval process (output review then output release) before being made available to the researcher as a Release Package ZIP.
+Execution outputs undergo a single human approval. Approving an Output Set creates the Release Package ZIP and makes results available to the researcher.
 
 For a task-oriented walkthrough of the researcher lifecycle, see the [Quick Start](../getting-started/quick-start.md) guide. For detailed researcher workflows, see the [Researcher Guide](../user-guides/researcher.md).
 
@@ -571,7 +571,7 @@ Each Execution Environment defines an **execution contract** — a formal commit
 
 The execution contract is validated by **Execution Environment Acceptance Tests** (`frontend/e2e/execution-environment-acceptance/`). These tests verify that a published environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Each environment must pass its acceptance test before it can be considered production-ready.
 
-Execution Environment Acceptance Tests are Tier 3 of the three-tier acceptance test framework. They depend on shared test helpers for institutional workflow (project provisioning, bundle creation, submission, approval, output release) but the environment's contract — not the workflow — is the object under test.
+Execution Environment Acceptance Tests are Tier 3 of the three-tier acceptance test framework. They depend on shared test helpers for institutional workflow (project provisioning, bundle creation, submission, approval/release) but the environment's contract — not the workflow — is the object under test.
 
 ### Execution Environment Artefacts
 
@@ -968,20 +968,21 @@ Output Set  (governed artefact)
         │
         ├── Output files (individual artefacts, no lifecycle)
         ├── Execution metadata
-        └── Release Package (ZIP, created on Release)
+        └── Release Package (ZIP, created by approval)
 ```
 
 ### Output Set Lifecycle
 
 ```
 PENDING_REVIEW
-      │ (output.review)
-      ▼
-APPROVED     ← Moderator review complete, safe to release
-      │ (output.release)
+      │ (output.review; approval also releases)
       ▼
 RELEASED     ← Release Package created and published
 ```
+
+The `APPROVED` enum value remains as an internal transition so release can be
+split out again in future governance work; it is not observable through the
+normal workflow.
 
 Rejection path:
 
@@ -993,7 +994,6 @@ REJECTED
 ```
 
 - **PENDING_REVIEW** — Execution completed. Moderators inspect all artefacts. Researchers cannot access any outputs.
-- **APPROVED** — Moderator has determined the Output Set is safe. Authorises the platform to construct the Release Package, but does not yet expose outputs to researchers.
 - **RELEASED** — The Release Package (ZIP) has been created and is available for researcher download. Only released Output Sets are visible to researchers.
 
 Transitions are enforced by `backend/app/workflow/output_set.py`.
@@ -1004,9 +1004,11 @@ Transitions are enforced by `backend/app/workflow/output_set.py`.
 OutputSet
 ├── id                          (UUID, auto-generated)
 ├── execution_request_id        (FK → ExecutionRequest, unique, 1:1)
-├── status                      (pending_review | approved | rejected | released)
-├── release_package_path        (path to ZIP archive, set on Release)
-├── release_package_size        (size in bytes, set on Release)
+├── status                      (pending_review | released | rejected; approved is internal only)
+├── release_package_path        (path to ZIP archive, set on approval)
+├── release_package_size        (size in bytes, set on approval)
+├── approved_at                 (set when approval is recorded)
+├── released_at                 (set when the release package is created)
 ├── created_at
 └── updated_at
 ```
@@ -1111,7 +1113,7 @@ Output files are written to the execution container's local `/output` directory 
 1. Retrieves them via the Docker API (`get_archive`) — a **pull** operation from inside the container (trust boundary preserved)
 2. Persists them to a shared filesystem volume at `/outputs/{execution_request_id}/{filename}`
 3. Creates an `OutputSet` record and registers each file as an `Output` record linked to that set
-4. Release Packages are written to `/var/lib/ferry/releases/` during the Release transition
+4. Release Packages are written to `/var/lib/ferry/releases/` during approval
 
 ---
 
@@ -1369,6 +1371,18 @@ Cache lookup: (execution_environment_id, dependency_hash)
 
 The Build Strategy is recorded on the Analysis Bundle as explicit metadata (`build_strategy`). The dependency hash captures the content of both the dependency file and (for Custom Build) the custom Dockerfile. The `ExecutionImage` record captures the build outcome. Together, these provide a complete provenance chain for every execution image, regardless of strategy.
 
+### Retention and collection
+
+Execution images are retained while a submitted or approved bundle, or a pending
+or building build request, references them. Once no live reference remains, the
+image and its stale draft/terminal references are collected immediately.
+
+Output working directories are retained for 30 days after release or rejection;
+release packages are never collected. Unreferenced output and staging directories
+are collected after a 24-hour grace period. `ferry gc --dry-run` reports the work
+and `make prune` performs it in the worker container, where the Docker socket is
+available.
+
 ---
 
 ## Three Distinct Workflows
@@ -1403,7 +1417,7 @@ The build is part of the submission-to-execution pipeline and is invisible to re
 Approved bundles execute against governed data resources in isolated containers. Outputs pass through two-stage human review before release.
 
 ```
-Bundle approved → Execution requested → Worker executes → Output Set → Review → Release
+Bundle approved → Execution requested → Worker executes → Output Set → Review (approve and release)
 ```
 
 This is the primary institutional workflow — all governed analyses follow this path.
@@ -1416,7 +1430,7 @@ Milestone 23 introduces a three-tier acceptance test framework, organised under 
 frontend/e2e/
 ├── acceptance/                    # Tier 1: Persona Acceptance
 │   ├── administrator.spec.ts      Proves the admin can manage users, terms, etc.
-│   ├── maintainer.spec.ts         Proves the maintainer can manage environments, release outputs
+│   ├── maintainer.spec.ts         Proves the maintainer can manage environments and approve outputs
 │   ├── moderator.spec.ts          Proves the moderator can review bundles and outputs
 │   └── researcher.spec.ts         Proves the researcher can create projects, bundles, run analyses
 ├── institution/                   # Tier 2: Institutional Acceptance
@@ -1434,7 +1448,7 @@ frontend/e2e/
 Each persona test validates that a specific institutional role can complete its assigned responsibilities through the UI. These tests do not re-validate the full pipeline — they prove capability boundaries are correctly enforced.
 
 - **Administrator**: create users, publish terms, view audit log
-- **Maintainer**: manage environments, create projects with custom builds, release outputs
+- **Maintainer**: manage environments, create projects with custom builds, approve outputs
 - **Moderator**: review and approve/reject bundles and output sets
 - **Researcher**: create projects, create bundles, submit for review
 
@@ -1453,16 +1467,15 @@ The institutional acceptance test (`frontend/e2e/institution/canonical.spec.ts`)
 8. Create Execution Request (references the approved bundle)
 9. Worker executes analysis (PENDING → RUNNING → COMPLETED)
 10. Output Set enters PENDING_REVIEW
-11. Review and approve Output Set (PENDING_REVIEW → APPROVED)
-12. Release Output Set (APPROVED → RELEASED) — Release Package ZIP created
-13. Download Release Package (contains outputs + execution metadata)
+11. Review and approve Output Set (PENDING_REVIEW → RELEASED) — Release Package ZIP created
+12. Download Release Package (contains outputs + execution metadata)
 ```
 
 This is a system test — not UI, not API — covering frontend, backend, database, worker, Docker executor, provider abstraction, runtime contract, output registration, download endpoint, and audit ledger.
 
 ### Tier 3 — Execution Environment Acceptance
 
-Each execution environment acceptance test verifies that a published EE honours its execution contract. These tests validate that the environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Institutional workflow (project provisioning, bundle creation, submission, approval, output release) is handled by helpers and is not under test here.
+Each execution environment acceptance test verifies that a published EE honours its execution contract. These tests validate that the environment can install declared dependencies, build a runnable execution image, and produce expected outputs under governed execution conditions. Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here.
 
 ### Feature e2e tests
 
@@ -1481,7 +1494,7 @@ The platform sends responsibility-transfer email notifications to keep the right
 | Event | Recipients | Content |
 |-------|------------|---------|
 | `bundle.submitted` | Project members with `bundle.review` capability (excluding the submitter) | Project name, bundle name, submitter, review link |
-| `output.released` | Execution requester and bundle creator (excluding the releaser) | Project name, bundle name, results link |
+| `output.released` | Execution requester and bundle creator (excluding the approver) | Project name, bundle name, results link |
 
 ### Design Principles
 

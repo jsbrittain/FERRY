@@ -62,15 +62,14 @@ variables documented in `.env.example`.
 
 ### Output Sets
 
-Outputs are governed as a collection (Output Set), not individually. The Output Set lifecycle is `PENDING_REVIEW → APPROVED → RELEASED`. Release creates a ZIP Release Package.
+Outputs are governed as a collection (Output Set), not individually. The Output Set lifecycle is `PENDING_REVIEW → RELEASED`. Approval creates the ZIP Release Package, releases the outputs, and notifies the researcher.
 
 - `GET /api/projects/{project_id}/execution-requests/{id}/outputs` — get the released Output Set (researcher-facing)
 - `GET /api/projects/{project_id}/execution-requests/{id}/outputs/download` — download the Release Package ZIP (researcher-facing, only if RELEASED)
 - `GET /api/admin/output-sets` — list all Output Sets (admin, all statuses)
 - `GET /api/admin/output-sets/{id}` — get Output Set with member files (admin)
-- `POST /api/admin/output-sets/{id}/approve` — approve (PENDING_REVIEW → APPROVED)
+- `POST /api/admin/output-sets/{id}/approve` — approve and release (PENDING_REVIEW → RELEASED), creates ZIP
 - `POST /api/admin/output-sets/{id}/reject` — reject (PENDING_REVIEW → REJECTED)
-- `POST /api/admin/output-sets/{id}/release` — release (APPROVED → RELEASED), creates ZIP
 - `GET /api/admin/outputs/{id}` — inspect individual output artefact (admin)
 
 ### Terms of Service
@@ -105,9 +104,8 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
 - `POST /api/admin/bundles/{id}/supersede` — supersede a bundle (requires `bundle.review`)
 - `GET /api/admin/bundles` — list all bundles (admin, tiered capability)
 - `GET /api/admin/bundles/{id}` — get bundle details (admin, tiered capability)
-- `POST /api/admin/output-sets/{id}/approve` — approve output set (requires `output.review`)
+- `POST /api/admin/output-sets/{id}/approve` — approve and release an output set (requires `output.review`)
 - `POST /api/admin/output-sets/{id}/reject` — reject output set (requires `output.review`)
-- `POST /api/admin/output-sets/{id}/release` — release output set (requires `output.release`)
 - `GET /api/admin/audit-events` — query the audit ledger (tiered capability)
   - Supports filters: `project_id`, `actor_id`, `resource_type`, `resource_id`, `event_type`, `date_from`, `date_to`
   - Supports pagination: `limit` (max 200), `offset`
@@ -116,11 +114,11 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
 
 ### Projects Overview
 
-- `GET /api/projects/overview` — every project the caller belongs to with the work queued in it (draft, awaiting approval, ready, running, awaiting release, released), in one request
+- `GET /api/projects/overview` — every project the caller belongs to with the work queued in it (draft, awaiting approval, ready, running, awaiting review, released), in one request
 
 ### Health
 
-- `GET /api/health` — platform operational status (unauthenticated)
+- `GET /api/health` — platform operational status, including execution-store headroom (unauthenticated)
 
 ---
 
@@ -137,7 +135,7 @@ APPROVED_FOR_EXECUTION
   ↓
 Execution Request → PENDING → RUNNING → COMPLETED / FAILED
                                     ↓
-                            Output Set → PENDING_REVIEW → APPROVED → RELEASED
+                            Output Set → PENDING_REVIEW → RELEASED
 ```
 
 ---

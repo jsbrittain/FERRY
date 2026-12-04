@@ -519,7 +519,7 @@ def test_projects_overview_reports_queued_work(
         "awaiting_approval": 0,
         "ready": 0,
         "running": 0,
-        "awaiting_release": 0,
+        "awaiting_review": 0,
         "released": 0,
     }
     assert by_id[first["id"]]["counts"] == {**empty, "draft": 1}
@@ -586,7 +586,7 @@ def test_projects_overview_counts_executions_and_outputs(
         "awaiting_approval": 0,
         "ready": 1,
         "running": 2,
-        "awaiting_release": 1,
+        "awaiting_review": 1,
         "released": 1,
     }
 

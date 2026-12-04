@@ -89,10 +89,12 @@ PUBLIC_URL_HOST="${PUBLIC_URL_HOST%%:*}"
 echo "Public URL: $PUBLIC_URL (hostname: $PUBLIC_URL_HOST)"
 
 ###############################################################################
-# 5. Provision the workflow execution runtime
-#     Sysbox gives a job container its own Docker daemon, which is how the
-#     Nextflow execution class spawns task containers without a host socket or
-#     privileged mode. It may restart Docker, so it runs before services start.
+# 5. Verify/fallback-provision the workflow execution runtime
+#     Sysbox is installed by guest provisioning (vm/cloud-init.yaml) and gives
+#     a job container its own Docker daemon, which is how the Nextflow class
+#     spawns task containers without a host socket or privileged mode. This is
+#     the fallback for remote hosts, upgrades and older guests. It may restart
+#     Docker, so it runs before services start.
 ###############################################################################
 run_sysbox_setup() {
     if [ "$(id -u)" -eq 0 ]; then

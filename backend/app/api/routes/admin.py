@@ -94,9 +94,8 @@ from app.services.user_service import (
 )
 from app.workflow.bundle import approve_bundle, reject_bundle, supersede_bundle
 from app.workflow.output_set import (
-    approve_output_set,
+    approve_and_release_output_set,
     reject_output_set,
-    release_output_set,
 )
 
 router = APIRouter()
@@ -666,6 +665,7 @@ def get_admin_output(
 )
 def post_admin_approve_output_set(
     output_set_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -691,8 +691,9 @@ def post_admin_approve_output_set(
             detail="You cannot moderate your own work",
         )
     try:
-        approve_output_set(db, output_set)
-    except ValueError as e:
+        approve_and_release_output_set(db, output_set)
+    except (ValueError, OSError) as e:
+        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e),
@@ -706,10 +707,31 @@ def post_admin_approve_output_set(
         resource_id=output_set.id,
         metadata={},
     )
+    create_audit_event(
+        db,
+        event_type=AuditEventType.OUTPUT_SET_RELEASED,
+        actor_id=current_user.id,
+        project_id=output_set.execution_request.project_id,
+        resource_type="output_set",
+        resource_id=output_set.id,
+        metadata={
+            "file_count": len(output_set.outputs) if output_set.outputs else 0,
+            "total_size_bytes": output_set.release_package_size or 0,
+        },
+    )
     db.commit()
     db.refresh(output_set)
+
+    trigger_output_released_notifications(
+        db,
+        output_set=output_set,
+        releaser=current_user,
+        background_tasks=background_tasks,
+    )
+
     req = output_set.execution_request
     outputs = list_outputs_by_set(db, output_set.id)
+    ai_review = get_output_set_review(db, output_set.id)
     return OutputSetRead(
         id=output_set.id,
         execution_request_id=output_set.execution_request_id,
@@ -731,6 +753,9 @@ def post_admin_approve_output_set(
         requested_by_id=req.requested_by_id if req else None,
         created_at=output_set.created_at,
         updated_at=output_set.updated_at,
+        ai_review=(
+            AIOutputSetReviewRead.model_validate(ai_review) if ai_review else None
+        ),
     )
 
 
@@ -808,96 +833,6 @@ def post_admin_reject_output_set(
         requested_by_id=req.requested_by_id if req else None,
         created_at=output_set.created_at,
         updated_at=output_set.updated_at,
-    )
-
-
-@router.post(
-    "/admin/output-sets/{output_set_id}/release",
-    response_model=OutputSetRead,
-)
-def post_admin_release_output_set(
-    output_set_id: str,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    output_set = get_output_set(db, output_set_id)
-    if output_set is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Output set not found",
-        )
-    require_project_membership(
-        db, current_user, output_set.execution_request.project_id
-    )
-    _require_capability(current_user, Capability.OUTPUT_RELEASE)
-    output_bundle = output_set.execution_request.analysis_bundle
-    if (
-        output_bundle.submitted_by_id is not None
-        and get_setting_bool(db, SettingKey.PREVENT_SELF_MODERATION, default=True)
-        and not current_user.has_capability(Capability.GOVERNANCE_SELF_REGULATE)
-        and current_user.id == output_bundle.submitted_by_id
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You cannot moderate your own work",
-        )
-    try:
-        release_output_set(db, output_set)
-    except (ValueError, OSError) as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e),
-        )
-    create_audit_event(
-        db,
-        event_type=AuditEventType.OUTPUT_SET_RELEASED,
-        actor_id=current_user.id,
-        project_id=output_set.execution_request.project_id,
-        resource_type="output_set",
-        resource_id=output_set.id,
-        metadata={
-            "file_count": len(output_set.outputs) if output_set.outputs else 0,
-            "total_size_bytes": output_set.release_package_size or 0,
-        },
-    )
-    db.commit()
-    db.refresh(output_set)
-
-    trigger_output_released_notifications(
-        db,
-        output_set=output_set,
-        releaser=current_user,
-        background_tasks=background_tasks,
-    )
-
-    req = output_set.execution_request
-    outputs = list_outputs_by_set(db, output_set.id)
-    ai_review = get_output_set_review(db, output_set.id)
-    return OutputSetRead(
-        id=output_set.id,
-        execution_request_id=output_set.execution_request_id,
-        execution_request_name=req.name if req else "",
-        status=output_set.status,
-        release_package_size=output_set.release_package_size,
-        rejection_reason=output_set.rejection_reason,
-        outputs=[
-            OutputRead(
-                id=o.id,
-                output_set_id=o.output_set_id,
-                filename=o.filename,
-                size=o.size,
-                created_at=o.created_at,
-            )
-            for o in outputs
-        ],
-        file_count=len(outputs),
-        requested_by_id=req.requested_by_id if req else None,
-        created_at=output_set.created_at,
-        updated_at=output_set.updated_at,
-        ai_review=(
-            AIOutputSetReviewRead.model_validate(ai_review) if ai_review else None
-        ),
     )
 
 

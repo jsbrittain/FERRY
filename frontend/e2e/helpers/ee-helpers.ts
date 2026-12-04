@@ -199,6 +199,10 @@ export async function pollBuild(
   throw new Error(`Build did not complete within 300s (last seen: ${observed})`);
 }
 
+/**
+ * Approve an output set. Approval also creates the release package and
+ * releases the outputs, so there is no separate release call.
+ */
 export async function approveAndReleaseOutputSetForBundle(
   bundleId: string,
   projectId: string,
@@ -273,14 +277,7 @@ export async function approveAndReleaseOutputSetForBundle(
     throw new Error(`Approve output set failed: ${await aprResp.text()}`);
   }
 
-  // Step 3: Release the output set (same moderator — now has output.release)
-  const relResp = await modCtx.post(
-    `/api/admin/output-sets/${outputSetId}/release`,
-  );
   await modCtx.dispose();
-  if (!relResp.ok()) {
-    throw new Error(`Release output set failed: ${await relResp.text()}`);
-  }
 }
 
 export async function verifyArchiveContents(

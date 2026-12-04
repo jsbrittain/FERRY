@@ -53,7 +53,7 @@ export interface ProjectCounts {
   awaiting_approval: number;
   ready: number;
   running: number;
-  awaiting_release: number;
+  awaiting_review: number;
   released: number;
 }
 
@@ -431,10 +431,6 @@ export async function rejectOutputSet(outputSetId: string, reason: string): Prom
     method: "POST",
     body: JSON.stringify({ reason }),
   });
-}
-
-export async function releaseOutputSet(outputSetId: string): Promise<OutputSet> {
-  return request<OutputSet>(`/api/admin/output-sets/${outputSetId}/release`, { method: "POST" });
 }
 
 export async function triggerOutputSetAiReview(outputSetId: string): Promise<OutputSet> {

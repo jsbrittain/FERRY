@@ -20,7 +20,7 @@ FERRY defines four personas, each mapped to a role with a distinct scope of resp
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create and edit analysis bundles, submit bundles for review, request execution of approved bundles, download released outputs |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: release outputs, manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is surfaced in the UI (homepage quick actions, Projects list filtering, header) but the policy layer never consults roles — it checks capabilities only.
@@ -41,7 +41,7 @@ The platform defines the following capabilities:
 | `execution.read` | View execution requests and their status (admin) | Admin |
 | `execution.cancel` | Cancel pending or running executions | Maintainer, Admin |
 | `output.review` | Approve/reject output sets | Moderator, Maintainer, Admin |
-| `output.release` | Release output sets to researchers | Maintainer, Admin |
+| `output.release` | Reserved for a future release split; output approval releases automatically | Maintainer, Admin |
 | `environment.manage` | Manage execution environments | Maintainer, Admin |
 | `data.manage` | Manage data resources | Maintainer, Admin |
 | `user.manage` | Manage user accounts (create, update, delete) | Admin |

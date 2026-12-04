@@ -88,7 +88,7 @@ Submitting also sends an email notification to project members with review capab
 
 Log out of the Researcher account and log in with the **Moderator** credentials.
 
-The Moderator is the person who governs what enters and leaves the institution. A moderator can review bundles and output sets but cannot release outputs or manage the platform.
+The Moderator is the person who governs what enters and leaves the institution. A moderator can review bundles and output sets; approving an output set also releases the results. Moderators cannot manage the platform.
 
 The homepage now shows different quick actions: review-related tasks take priority.
 
@@ -124,17 +124,9 @@ Log in as the **Moderator** again.
 
 Navigate to the **Output Sets Pending Review** section. You can inspect individual output files and execution metadata to verify the results are appropriate for release.
 
-Click **Approve** to transition the Output Set to **APPROVED** status. This is the second governance gate: *these outputs are safe to release*.
+Click **Approve** to transition the Output Set to **RELEASED** status. This is the second governance gate: *these outputs are safe to distribute*. Approval also creates the Release Package and notifies the researcher.
 
-## Step 11 — Release the Output
-
-Still as the Moderator (or as a Maintainer, who has additional release capability), click **Release**.
-
-Release transitions the Output Set to **RELEASED** status and creates a **Release Package** — a ZIP archive containing the output files and execution metadata. This is the sole delivery mechanism for research results.
-
-The researcher is notified by email that results are available.
-
-## Step 13 — Download the Results
+## Step 11 — Download the Results
 
 Log in as the **Researcher** for the final step.
 
@@ -149,7 +141,7 @@ The ZIP contains:
 You have completed the full FERRY institutional workflow:
 
 ```
-Prepare → Validate → Submit → Review → Execute → Review → Release → Download
+Prepare → Submit → Review → Execute → Review and Release → Download
 ```
 
 This is the governed research pipeline. Every transition is recorded in the audit ledger, attributable to the authenticated actor who performed it.
