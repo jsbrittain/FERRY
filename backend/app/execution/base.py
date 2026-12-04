@@ -32,4 +32,6 @@ class Executor(ABC):
         runtime: str | None = None,
         user: str | None = None,
         pids_limit: int | None = None,
+        scratch_dir: Path | None = None,
+        workflow: bool = False,
     ) -> ExecutionResult: ...

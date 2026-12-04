@@ -51,6 +51,11 @@ class AnalysisBundleCreate(BaseModel):
     outputs: list[str] = []
     parameters: dict = {}
     build_strategy: str = "institutional"
+    requested_disk_mb: int = Field(default=0, ge=0)
+
+
+class ApproveBundleRequest(BaseModel):
+    approved_disk_mb: int | None = Field(default=None, ge=1)
 
 
 class RejectBundleRequest(BaseModel):
@@ -92,6 +97,8 @@ class AnalysisBundleRead(BaseModel):
     images: list[str] = []
     source_repo: str = ""
     source_commit: str = ""
+    requested_disk_mb: int = 0
+    approved_disk_mb: int | None = None
     created_at: datetime
     updated_at: datetime
     project_name: str = ""
@@ -118,3 +125,4 @@ class AnalysisBundleUpdate(BaseModel):
     outputs: list[str] | None = None
     parameters: dict | None = None
     build_strategy: str | None = None
+    requested_disk_mb: int | None = Field(default=None, ge=0)

@@ -110,6 +110,7 @@ class TestProfiles:
     def test_container_env_sets_home_and_heap_bound_for_nextflow(self):
         env = container_env(Interpreter.NEXTFLOW)
         assert env["HOME"] == "/work"
+        assert env["NXF_HOME"] == "/work/.nxf"
         assert env["NXF_OPTS"] == "-XX:MaxRAMPercentage=25.0"
 
     def test_container_env_is_empty_for_other_interpreters(self):

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
 from app.models.audit_event import AuditEventType
 from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
@@ -57,6 +58,7 @@ def create_execution_request(
         project_id=project_id,
         analysis_bundle_id=bundle.id,
         name=name,
+        disk_limit_mb=bundle.approved_disk_mb or settings.execution_disk_limit_mb,
         parameter_overrides=data.get("parameter_overrides", {}),
         requested_by_id=requested_by_id,
     )
@@ -144,6 +146,7 @@ def request_to_read(request: ExecutionRequest, include_log: bool = False) -> dic
         "analysis_bundle_id": request.analysis_bundle_id,
         "name": request.name,
         "timeout_seconds": request.timeout_seconds,
+        "disk_limit_mb": request.disk_limit_mb,
         "parameter_overrides": request.parameter_overrides,
         "status": request.status,
         "requested_by_id": request.requested_by_id,

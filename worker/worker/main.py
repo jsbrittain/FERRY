@@ -53,6 +53,7 @@ from app.services.output_set_service import (
     ensure_output_set,
     register_output as register_set_output,
 )
+from app.services.scratch_service import ScratchClient, ScratchError
 
 configure_logging(settings.log_level)
 logger = logging.getLogger("worker")
@@ -617,6 +618,20 @@ def process_build(db: Session, build: BuildRequest) -> None:
         )
         return
 
+    max_image_bytes = settings.max_build_image_mb * 1024 * 1024
+    if result.image_size_bytes and result.image_size_bytes > max_image_bytes:
+        detail = (
+            f"Built image is {result.image_size_bytes} bytes, above the platform "
+            f"limit of {settings.max_build_image_mb} MB."
+        )
+        build.log = f"{preamble}\n[{build_end}] BUILD FAILED: {detail}"
+        bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
+        bundle.build_error = detail
+        db.commit()
+        build_transition_to(db, build, BuildRequestStatus.FAILED, detail)
+        _return_bundle_to_draft(db, bundle, reason="build_failed", detail=detail)
+        return
+
     cached = (
         db.query(ExecutionImage)
         .filter(
@@ -632,6 +647,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
             image_reference=result.image_reference,
             builder_type=build.builder_type,
             build_log=result.build_log,
+            size_bytes=result.image_size_bytes,
         )
         db.add(cached)
         db.flush()
@@ -639,6 +655,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
         cached.image_reference = result.image_reference
         cached.builder_type = build.builder_type
         cached.build_log = result.build_log
+        cached.size_bytes = result.image_size_bytes
 
     ref = result.image_reference
     build.log = (
@@ -834,6 +851,23 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     profile = profile_for(env.runtime)
     executor = DockerExecutor(mount_remap=mount_remap)
 
+    scratch_path = None
+    if settings.execution_scratch_enabled:
+        try:
+            scratch_path = ScratchClient().allocate(
+                str(request.id),
+                request.disk_limit_mb or settings.execution_disk_limit_mb,
+            )
+        except ScratchError as e:
+            exec_end = _timestamp()
+            request.log = f"{preamble}\n[{exec_end}] EXECUTION FAILED: {e}"
+            db.commit()
+            _emit_execution_event(
+                db, AuditEventType.EXECUTION_FAILED, request, {"failure_reason": str(e)}
+            )
+            transition_to(db, request, ExecutionRequestStatus.FAILED, str(e))
+            return
+
     def cancel_check() -> bool:
         try:
             current = (
@@ -859,6 +893,8 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             user=profile.user,
             pids_limit=profile.pids_limit,
             cancel_check=cancel_check,
+            scratch_dir=scratch_path,
+            workflow=profile.workflow,
         )
     except TimeoutError:
         exec_end = _timestamp()
@@ -907,6 +943,12 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         )
         transition_to(db, request, ExecutionRequestStatus.FAILED, str(e))
         return
+    finally:
+        if scratch_path is not None:
+            try:
+                ScratchClient().release(str(request.id))
+            except ScratchError as e:
+                logger.warning("Scratch release failed for %s: %s", request.id, e)
 
     exit_code = result.exit_code
     stderr = result.stderr
@@ -1021,6 +1063,12 @@ def main():
             # has less free space than the configured floor. Queued work stays
             # PENDING and resumes when headroom returns.
             storage = disk_status()
+            if storage.ok and settings.execution_scratch_enabled:
+                scratch_gb = (settings.execution_disk_limit_mb + 1023) // 1024
+                storage = disk_status(
+                    settings.scratch_dir,
+                    minimum_gb=settings.min_free_disk_gb + scratch_gb,
+                )
             if not storage.ok:
                 if not _disk_low_logged:
                     logger.warning(

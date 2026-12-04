@@ -32,6 +32,7 @@ class ExecutionRequestRead(BaseModel):
     analysis_bundle_id: uuid.UUID
     name: str
     timeout_seconds: int
+    disk_limit_mb: int = 0
     parameter_overrides: dict
     status: ExecutionRequestStatus
     requested_by_id: uuid.UUID

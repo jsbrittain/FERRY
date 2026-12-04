@@ -16,6 +16,7 @@ packages:
   - lsb-release
   - ufw
   - unattended-upgrades
+  - xfsprogs
 
 users:
   - name: ferry

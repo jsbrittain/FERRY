@@ -111,6 +111,28 @@ echo "Provisioning the workflow execution runtime..."
 run_sysbox_setup
 
 ###############################################################################
+# 5b. Provision the quota-enabled execution scratch filesystem
+#     The host provisioner creates per-job XFS project quotas; the worker only
+#     mounts the resulting directories and never needs host-root capabilities.
+###############################################################################
+run_storage_setup() {
+    if [ "$(uname -s)" != "Linux" ] || ! command -v systemctl >/dev/null 2>&1; then
+        echo "  [WARN] Scratch provisioning is host-Linux only; skipping on this platform." >&2
+        return
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        "$SCRIPT_DIR/setup-storage.sh"
+    elif sudo -n true 2>/dev/null; then
+        sudo -n "$SCRIPT_DIR/setup-storage.sh"
+    else
+        echo "  [WARN] Scratch provisioning requires root and sudo is unavailable." >&2
+        echo "         Run: sudo ./scripts/setup-storage.sh" >&2
+    fi
+}
+echo "Provisioning execution scratch..."
+run_storage_setup
+
+###############################################################################
 # 6. Build Docker images
 ###############################################################################
 echo "Building application images..."

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.analysis_bundle import (
     AnalysisBundle,
     AnalysisBundleBuildStatus,
@@ -44,9 +45,25 @@ def submit_bundle(
     return bundle
 
 
-def approve_bundle(db: Session, bundle: AnalysisBundle) -> AnalysisBundle:
+def approve_bundle(
+    db: Session,
+    bundle: AnalysisBundle,
+    approved_disk_mb: int | None = None,
+) -> AnalysisBundle:
     if bundle.status != AnalysisBundleStatus.SUBMITTED:
         raise ValueError(f"Cannot approve bundle in state: {bundle.status.value}")
+    requested = getattr(bundle, "requested_disk_mb", 0)
+    if not isinstance(requested, int):
+        requested = 0
+    quota = (
+        approved_disk_mb
+        if approved_disk_mb is not None
+        else requested or settings.execution_disk_limit_mb
+    )
+    if not 1 <= quota <= settings.max_execution_disk_mb:
+        raise ValueError(
+            f"Disk quota must be between 1 and {settings.max_execution_disk_mb} MB"
+        )
     # Approval is a decision about a built, checked artefact. Approving
     # something that has not assembled would only fail at execution.
     if bundle.build_status != AnalysisBundleBuildStatus.ENVIRONMENT_READY:
@@ -56,6 +73,7 @@ def approve_bundle(db: Session, bundle: AnalysisBundle) -> AnalysisBundle:
     if bundle.check_status != BundleCheckStatus.PASSED:
         raise ValueError("This bundle has not passed its checks.")
     bundle.status = AnalysisBundleStatus.APPROVED_FOR_EXECUTION
+    bundle.approved_disk_mb = quota
     return bundle
 
 

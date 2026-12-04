@@ -81,9 +81,14 @@ In production, configure TLS at the reverse proxy level. The Docker Compose depl
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `min_free_disk_gb` | `5` | Free-space floor for the execution store; below this the health endpoint is degraded and the worker leaves new work pending |
+| `ferry_scratch_disk_gb` | `8` | Size of the development loopback scratch filesystem (host provisioning) |
 | `gc_output_retention_days` | `30` | Days to keep working output directories after release or rejection. Release packages are retained. |
 | `gc_orphan_grace_hours` | `24` | Grace period before unreferenced output or staging directories are collected |
 | `execution_mem_limit` | `4g` | Hard memory limit per analysis container; container swap is disabled |
+| `execution_scratch_enabled` | `true` | Use the host-provisioned quota-limited scratch filesystem |
+| `execution_disk_limit_mb` | `2048` | Default runtime scratch quota per execution |
+| `max_execution_disk_mb` | `6144` | Maximum runtime scratch quota a moderator can approve |
+| `max_build_image_mb` | `10240` | Maximum allowed built execution-image size |
 | `execution_cpu_limit` | `2.0` | Maximum CPU cores per analysis container |
 | `execution_pids_limit` | `256` | Maximum process count per standard analysis container |
 | `execution_workflow_pids_limit` | `2048` | Maximum process count for the workflow (Nextflow) class, including nested task containers |
@@ -97,7 +102,8 @@ recorded in the execution log.
 Execution images are collected as soon as no submitted or approved bundle, and
 no pending or building build request, references them. Released and rejected
 output working directories are collected after `gc_output_retention_days`;
-release packages are retained. Preview the work with:
+release packages are retained. Runtime scratch is quota-limited by the host
+storage provisioner. Preview the work with:
 
 ```bash
 make prune GC_ARGS=--dry-run

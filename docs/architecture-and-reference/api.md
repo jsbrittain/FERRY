@@ -44,7 +44,7 @@ variables documented in `.env.example`.
 
 ### Analysis Bundles
 
-- `POST /api/projects/{project_id}/bundles` — create a bundle within a project
+- `POST /api/projects/{project_id}/bundles` — create a bundle within a project (`requested_disk_mb` may request a larger runtime scratch quota)
 - `POST /api/projects/{project_id}/bundles/upload` — upload and register a bundle ZIP archive
 - `GET /api/projects/{project_id}/bundles` — list bundles in a project
 - `GET /api/projects/{project_id}/bundles/{id}` — get bundle details (includes `ai_review` if AI assistance is configured)
@@ -53,7 +53,7 @@ variables documented in `.env.example`.
 
 ### Execution Requests
 
-- `POST /api/projects/{project_id}/execution-requests` — create an execution request within a project
+- `POST /api/projects/{project_id}/execution-requests` — create an execution request within a project (snapshots the bundle's approved `disk_limit_mb`)
 - `GET /api/projects/{project_id}/execution-requests` — list execution requests in a project
 - `GET /api/projects/{project_id}/execution-requests/{id}` — get execution request details
 - `GET /api/admin/execution-requests` — list all execution requests (admin)
@@ -99,7 +99,7 @@ Terms endpoints are unauthenticated (for reading current terms) or require `term
 
 - `POST /api/admin/terms/platform` — publish platform terms (requires `terms.manage`)
 - `GET /api/admin/terms/status` — view terms management status (requires `terms.manage`)
-- `POST /api/admin/bundles/{id}/approve` — approve a bundle for execution (requires `bundle.review`)
+- `POST /api/admin/bundles/{id}/approve` — approve a bundle for execution; optional `approved_disk_mb` sets the approved runtime quota (requires `bundle.review`)
 - `POST /api/admin/bundles/{id}/reject` — reject a bundle (requires `bundle.review`)
 - `POST /api/admin/bundles/{id}/supersede` — supersede a bundle (requires `bundle.review`)
 - `GET /api/admin/bundles` — list all bundles (admin, tiered capability)

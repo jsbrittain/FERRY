@@ -41,6 +41,10 @@ class ExecutionRequest(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=3600)
+    # Snapshot of the bundle's approved quota at request creation.
+    disk_limit_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
     parameter_overrides: Mapped[dict] = mapped_column(
         JSON, nullable=False, default=dict
     )

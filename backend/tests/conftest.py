@@ -8,6 +8,7 @@ os.environ["REDIS_DB"] = "1"
 os.environ.setdefault("SECRET_KEY", "a" * 32)
 os.environ.setdefault("ADMIN_PASSWORD", "test-admin-pw")
 os.environ.setdefault("AUTO_REGISTER_RESOURCES", "false")
+os.environ["EXECUTION_SCRATCH_ENABLED"] = "false"
 _tmp = tempfile.gettempdir()
 os.environ.setdefault("BUNDLE_STORE_DIR", f"{_tmp}/ferry-test-bundles")
 os.environ.setdefault("OUTPUT_DIR", f"{_tmp}/ferry-test-outputs")

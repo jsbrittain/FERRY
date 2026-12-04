@@ -67,6 +67,7 @@ export default function AnalysisDetailPage() {
   const [editBuildStrategy, setEditBuildStrategy] = useState("institutional");
   const [editVersion, setEditVersion] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editRequestedDiskGb, setEditRequestedDiskGb] = useState("");
 
   // Forces a fresh <input type="file"> element after each upload attempt.
   // Without this, browsers may suppress the change event when the same
@@ -86,6 +87,9 @@ export default function AnalysisDetailPage() {
       setEditBuildStrategy(b.build_strategy || "institutional");
       setEditVersion(b.version);
       setEditDescription(b.description);
+      setEditRequestedDiskGb(
+        b.requested_disk_mb ? String(b.requested_disk_mb / 1024) : "",
+      );
       setSelectedResources(b.resource_identifiers);
     }
     return b;
@@ -164,6 +168,9 @@ export default function AnalysisDetailPage() {
         build_strategy: editBuildStrategy,
         version: editVersion || undefined,
         description: editDescription || undefined,
+        requested_disk_mb: editRequestedDiskGb.trim()
+          ? Math.round(Number(editRequestedDiskGb) * 1024)
+          : undefined,
         resource_identifiers: selectedResources.length > 0 ? selectedResources : undefined,
       });
     } catch {
@@ -374,6 +381,9 @@ export default function AnalysisDetailPage() {
         build_strategy: editBuildStrategy,
         version: editVersion || undefined,
         description: editDescription || undefined,
+        requested_disk_mb: editRequestedDiskGb.trim()
+          ? Math.round(Number(editRequestedDiskGb) * 1024)
+          : undefined,
         resource_identifiers: selectedResources.length > 0 ? selectedResources : undefined,
       });
       router.push(`/projects/${projectId}/analysis`);
@@ -704,6 +714,36 @@ export default function AnalysisDetailPage() {
                   fontSize: "0.9rem",
                 }}
               />
+            </div>
+            <div>
+              <label
+                htmlFor="edit-requested-disk"
+                style={{ fontSize: "0.8rem", color: "var(--color-text-secondary)", marginBottom: "var(--spacing-xs)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em", display: "block" }}
+              >
+                Requested scratch disk (GB)
+              </label>
+              <input
+                id="edit-requested-disk"
+                type="number"
+                min="1"
+                step="1"
+                value={editRequestedDiskGb}
+                onChange={(e) => setEditRequestedDiskGb(e.target.value)}
+                placeholder="Platform default"
+                style={{
+                  width: "150px",
+                  padding: "var(--spacing-xs) var(--spacing-sm)",
+                  border: "1px solid var(--color-border)",
+                  borderRadius: "var(--radius-md)",
+                  fontSize: "0.9rem",
+                }}
+              />
+            </div>
+            <div style={{ paddingTop: "1.4rem", fontSize: "0.85rem", color: "var(--color-text-secondary)" }}>
+              <span style={{ fontWeight: 600 }}>Approved quota</span>:{" "}
+              {bundle.approved_disk_mb
+                ? `${(bundle.approved_disk_mb / 1024).toFixed(1)} GB`
+                : "not yet approved"}
             </div>
             <div style={{ paddingTop: "1.4rem", fontSize: "0.85rem", color: "var(--color-text-secondary)" }}>
               <span style={{ fontWeight: 600 }}>Created</span>: {new Date(bundle.created_at).toLocaleDateString()}

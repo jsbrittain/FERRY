@@ -101,6 +101,8 @@ class DockerExecutor(Executor):
         runtime: str | None = None,
         user: str | None = None,
         pids_limit: int | None = None,
+        scratch_dir: Path | None = None,
+        workflow: bool = False,
     ) -> ExecutionResult:
         try:
             self._client.images.get(image)
@@ -111,6 +113,33 @@ class DockerExecutor(Executor):
         for source, target, read_only in mounts:
             mode = "ro" if read_only else "rw"
             volume_bindings[self._remap_source(source)] = {"bind": target, "mode": mode}
+
+        scratch_root = Path(scratch_dir) if scratch_dir is not None else None
+        bind_rootfs = scratch_root is not None
+        tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}
+        if scratch_root is not None:
+            work_dir = scratch_root / "work"
+            scratch_output = scratch_root / "output"
+            for directory in (work_dir, scratch_output):
+                directory.mkdir(parents=True, exist_ok=True)
+                directory.chmod(0o777)
+            volume_bindings[str(analysis_dir.resolve())] = {
+                "bind": ANALYSIS_TARGET,
+                "mode": "ro",
+            }
+            volume_bindings[str(work_dir.resolve())] = {"bind": WORKDIR, "mode": "rw"}
+            volume_bindings[str(scratch_output.resolve())] = {
+                "bind": OUTPUT_TARGET,
+                "mode": "rw",
+            }
+            if workflow:
+                docker_data = scratch_root / "docker"
+                docker_data.mkdir(parents=True, exist_ok=True)
+                docker_data.chmod(0o777)
+                volume_bindings[str(docker_data.resolve())] = {
+                    "bind": "/var/lib/docker",
+                    "mode": "rw",
+                }
         # NOTE: read_only=True is intentionally NOT set here.
         #
         # Docker Engine rejects all put_archive() calls when ReadonlyRootfs
@@ -140,11 +169,11 @@ class DockerExecutor(Executor):
             volumes=volume_bindings,
             environment=env,
             cap_drop=["ALL"],
-            # tmpfs for /tmp only — prevents disk exhaustion from ephemeral
-            # container writes. /output is NOT tmpfs because Docker Engine's
-            # get_archive() does not include files on tmpfs mounts, which
-            # would break output extraction by the trusted worker.
-            tmpfs={"/tmp": "mode=1777"},
+            # Always keep ephemeral paths in tmpfs. The standard class uses a
+            # read-only rootfs; Sysbox's inner daemon needs a writable cgroup
+            # path, so the workflow class keeps its rootfs writable.
+            tmpfs=tmpfs,
+            read_only=bind_rootfs and not workflow,
             security_opt=["no-new-privileges:true"],
             mem_limit=settings.execution_mem_limit,
             # Keep the memory limit hard: without this, Docker can allow the
@@ -159,7 +188,8 @@ class DockerExecutor(Executor):
         )
 
         try:
-            self._put_directory(container, analysis_dir, ANALYSIS_TARGET)
+            if not bind_rootfs:
+                self._put_directory(container, analysis_dir, ANALYSIS_TARGET)
             container.start()
 
             try:

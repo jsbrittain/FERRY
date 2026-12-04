@@ -159,6 +159,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/lib/ferry/outputs:/outputs
       - /var/lib/ferry/bundles:/var/lib/ferry/bundles:ro
+      - /var/lib/ferry/scratch:/var/lib/ferry/scratch
+      - /run/ferry:/run/ferry
       - /var/log/ferry:/var/log/ferry
       - ./resources:/read-only-data:ro
       # Resource publications — required for representative dataset mounts

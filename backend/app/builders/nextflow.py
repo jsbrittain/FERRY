@@ -45,6 +45,7 @@ BUILD_LOG_CONFIG = LogConfig(
 # Images are pulled inside the build container, which needs egress. Execution
 # never does; that asymmetry is the point.
 BUILD_SCRIPT = """set -e
+mkdir -p /opt/ferry
 for img in __IMAGES__; do
     echo "== pull $img"
     docker pull "$img"
@@ -54,6 +55,8 @@ for img in __IMAGES__; do
     printf '%s\\n' "$img"
     docker image inspect "$img" --format '{{.Id}} {{index .RepoDigests 0}}' || true
 done
+echo "== saving task image tarball"
+docker save __IMAGES__ | gzip -1 > /opt/ferry/images.tar.gz
 echo "== stopping inner daemon for a consistent commit"
 pkill -TERM dockerd || true
 i=0
@@ -62,6 +65,9 @@ while [ "$i" -lt 30 ]; do
     sleep 1
     i=$((i + 1))
 done
+# The data root is rebuilt into quota-backed scratch at execution time; do not
+# bake a duplicate copy into the execution image.
+rm -rf /var/lib/docker/* || true
 echo __MARKER__
 sleep 900
 """
@@ -99,7 +105,9 @@ class NextflowBuilder(EnvironmentBuilder):
         convenient but will not notice an upstream tag being repointed.
         """
         manifest = read_manifest(bundle_path)
-        payload = {"images": sorted(manifest.images)}
+        # Increment the pack version when the image layout changes so cached
+        # execution images are not reused with a stale runtime layout.
+        payload = {"images": sorted(manifest.images), "pack_version": 3}
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -197,7 +205,7 @@ class NextflowBuilder(EnvironmentBuilder):
             client.api.commit(container=container.id, repository=repository, tag=tag)
 
             # Confirm the commit produced a usable image before reporting success.
-            client.images.get(image_tag)
+            committed = client.images.get(image_tag)
 
         except DockerException as e:
             log_lines.append(f"[build] failed: {e}")
@@ -210,12 +218,17 @@ class NextflowBuilder(EnvironmentBuilder):
                     logger.warning("could not remove build container", exc_info=True)
 
         duration = time.time() - started
-        log_lines.append(f"[build] committed {image_tag} in {duration:.1f}s")
+        attrs = getattr(committed, "attrs", {}) or {}
+        size_bytes = int(attrs.get("Size", 0) or 0)
+        log_lines.append(
+            f"[build] committed {image_tag} in {duration:.1f}s ({size_bytes} bytes)"
+        )
         return BuildResult(
             success=True,
             image_reference=image_tag,
             build_log="\n".join(line for line in log_lines if line),
             duration_seconds=duration,
+            image_size_bytes=size_bytes,
         )
 
     # ----------------------------------------------------------------- helpers

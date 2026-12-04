@@ -40,13 +40,20 @@ NEXTFLOW_HEAP_OPTION = "-XX:MaxRAMPercentage=25.0"
 def container_env(interpreter: Interpreter) -> dict[str, str]:
     """Environment for the execution container.
 
-    Nextflow needs a writable HOME (it writes session and history files there);
-    the runtime image supplies NXF_HOME, NXF_OFFLINE and NXF_ANSI_LOG. FERRY
-    supplies NXF_OPTS because the correct heap bound depends on the job's
-    memory limit, not on the runtime image.
+    Nextflow needs a writable HOME (it writes session and history files there).
+    FERRY supplies NXF_HOME so the read-only rootfs can stay read-only, and
+    NXF_OPTS because the correct heap bound depends on the job's memory limit.
+    The runtime image supplies NXF_OFFLINE and NXF_ANSI_LOG.
     """
     if interpreter is Interpreter.NEXTFLOW:
-        return {"HOME": "/work", "NXF_OPTS": NEXTFLOW_HEAP_OPTION}
+        # The rootfs is read-only for quota-enforced execution. Nextflow creates
+        # its plugin and cache directories under NXF_HOME, so keep it on the
+        # writable scratch volume rather than the image's /opt/nxf.
+        return {
+            "HOME": "/work",
+            "NXF_HOME": "/work/.nxf",
+            "NXF_OPTS": NEXTFLOW_HEAP_OPTION,
+        }
     return {}
 
 

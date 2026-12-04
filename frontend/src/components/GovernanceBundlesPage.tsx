@@ -109,6 +109,7 @@ export default function GovernanceBundlesPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [approveTarget, setApproveTarget] = useState<string | null>(null);
+  const [approveQuotaGb, setApproveQuotaGb] = useState("");
   const [statusFilter, setStatusFilter] = useState("submitted");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [bundleAudit, setBundleAudit] = useState<Record<string, AuditEvent[]>>({});
@@ -798,7 +799,14 @@ export default function GovernanceBundlesPage() {
                                 color: "#fff",
                                 border: "none",
                               }}
-                              onClick={() => setApproveTarget(b.id)}
+                              onClick={() => {
+                                setApproveQuotaGb(
+                                  b.requested_disk_mb
+                                    ? String(b.requested_disk_mb / 1024)
+                                    : "",
+                                );
+                                setApproveTarget(b.id);
+                              }}
                               disabled={actionLoading}
                             >
                               {actionLoading ? "Processing…" : "Approve"}
@@ -869,6 +877,21 @@ export default function GovernanceBundlesPage() {
           message={
             <span>
               This Analysis Bundle will be approved for execution.
+              {approveTarget && (
+                <>
+                  <br /><br />
+                  Requested runtime scratch:{" "}
+                  <strong>
+                    {(() => {
+                      const b = bundles.find((x) => x.id === approveTarget);
+                      return b?.requested_disk_mb
+                        ? `${(b.requested_disk_mb / 1024).toFixed(1)} GB`
+                        : "platform default";
+                    })()}
+                  </strong>
+                  . Adjust the approved quota below if needed.
+                </>
+              )}
               <br /><br />
               Confirm that you are satisfied the submitted analysis
               is appropriate to proceed to execution.
@@ -876,11 +899,20 @@ export default function GovernanceBundlesPage() {
               <strong>You are making an institutional governance decision.</strong>
             </span>
           }
+          inputLabel="Approved scratch quota (GB)"
+          inputValue={approveQuotaGb}
+          inputPlaceholder="Platform default"
+          onInputChange={setApproveQuotaGb}
           confirmLabel="Approve Analysis"
           onConfirm={() => {
             const id = approveTarget;
+            const approved = approveQuotaGb.trim()
+              ? Math.round(Number(approveQuotaGb) * 1024)
+              : undefined;
             setApproveTarget(null);
-            handleAction("Approve", id, approveBundle);
+            handleAction("Approve", id, (bundleId) =>
+              approveBundle(bundleId, approved),
+            );
           }}
           onCancel={() => setApproveTarget(null)}
         />

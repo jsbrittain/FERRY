@@ -60,7 +60,8 @@ cap is below that fails before the pipeline starts.
 
 - Task memory must fit the job's budget. Nextflow refuses to schedule a task
   that requests more than is available.
-- `NXF_VER`, `NXF_HOME` and `NXF_OFFLINE` are set in the image. Do not unset
-  them: the launcher will try to download.
+- `NXF_VER` and `NXF_OFFLINE` are set in the image. FERRY overrides `NXF_HOME`
+  to `/work/.nxf` because execution uses a read-only rootfs; the launcher must
+  not try to write its plugin cache into the image. Do not unset these.
 - The pipeline's `manifest.nextflowVersion` must be satisfied by this
   environment's version.

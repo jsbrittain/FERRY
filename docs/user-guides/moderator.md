@@ -34,7 +34,7 @@ From the homepage, moderators see **Bundles Pending Review** as a quick action. 
 
 ### Approving a bundle
 
-Approval transitions the bundle to **APPROVED_FOR_EXECUTION** status. This authorises the researcher to create execution requests against it.
+Approval transitions the bundle to **APPROVED_FOR_EXECUTION** status. This authorises the researcher to create execution requests against it. If the bundle requested a larger runtime scratch quota, review it and adjust the approved quota within the platform maximum.
 
 Approval means: *this analysis is appropriate to execute against governed data*.
 

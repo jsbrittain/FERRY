@@ -155,6 +155,8 @@ def _bundle_to_read(bundle: AnalysisBundle, build_log: str = "") -> AnalysisBund
         images=bundle.images or [],
         source_repo=bundle.source_repo,
         source_commit=bundle.source_commit,
+        requested_disk_mb=bundle.requested_disk_mb,
+        approved_disk_mb=bundle.approved_disk_mb,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
         build_error=bundle.build_error,
@@ -494,6 +496,7 @@ async def post_project_bundle_upload(
     outputs: str = Form("[]"),
     parameters: str = Form("{}"),
     build_strategy: str = Form("institutional"),
+    requested_disk_mb: int = Form(0),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -541,6 +544,7 @@ async def post_project_bundle_upload(
         "outputs": outs,
         "parameters": params,
         "build_strategy": build_strategy,
+        "requested_disk_mb": requested_disk_mb,
     }
 
     bundle = create_bundle(db, bundle_data, project_id, current_user.id)
