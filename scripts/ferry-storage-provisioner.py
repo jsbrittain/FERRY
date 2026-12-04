@@ -140,6 +140,13 @@ class Provisioner:
                 shutil.rmtree(path, ignore_errors=True)
                 self._save_state()
 
+    def list_allocations(self) -> list[dict]:
+        with self.lock:
+            return [
+                {"id": request_id, **details}
+                for request_id, details in sorted(self.state["allocations"].items())
+            ]
+
     def status(self) -> dict:
         usage = shutil.disk_usage(self.root)
         return {
@@ -178,6 +185,8 @@ class Handler(socketserver.StreamRequestHandler):
                 response = {"ok": True}
             elif op == "status":
                 response = {"ok": True, **provisioner.status()}
+            elif op == "list":
+                response = {"ok": True, "allocations": provisioner.list_allocations()}
             else:
                 raise ValueError(f"unknown operation: {op!r}")
         except Exception as exc:

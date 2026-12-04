@@ -10,7 +10,6 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-
 from app.builders.registry import registry as builder_registry
 from app.core.config import settings
 from app.core.logging import configure_logging
@@ -33,7 +32,6 @@ from app.models.analysis_bundle import (
     BundleCheckStatus,
 )
 from app.models.audit_event import SYSTEM_USER_ID, WORKER_USER_ID, AuditEventType
-from app.schemas.analysis_bundle import Interpreter
 from app.models.build_request import BuildRequest, BuildRequestStatus
 from app.models.execution_environment import ExecutionEnvironment
 from app.models.execution_image import ExecutionImage
@@ -41,18 +39,21 @@ from app.models.execution_request import (
     ExecutionRequest,
     ExecutionRequestStatus,
 )
+from app.models.platform_setting import SettingKey
 from app.providers.registry import registry
 from app.providers.types import ProviderType
-from app.models.platform_setting import SettingKey
+from app.schemas.analysis_bundle import Interpreter
 from app.services.audit_service import create_audit_event
 from app.services.bundle_store import get_bundle_store
 from app.services.execution_request_service import create_execution_request
 from app.services.notification_triggers import notify_bundle_returned
-from app.services.platform_settings_service import get_setting_bool
 from app.services.output_set_service import (
     ensure_output_set,
+)
+from app.services.output_set_service import (
     register_output as register_set_output,
 )
+from app.services.platform_settings_service import get_setting_bool
 from app.services.scratch_service import ScratchClient, ScratchError
 
 configure_logging(settings.log_level)
@@ -208,6 +209,16 @@ def get_bundles_ready_for_execution(db: Session) -> list[AnalysisBundle]:
             ~AnalysisBundle.id.in_(worker_executed_subq),
         )
         .all()
+    )
+
+
+def _image_size_error(size_bytes: int, limit_mb: int) -> str | None:
+    if not size_bytes:
+        return None
+    if size_bytes <= limit_mb * 1024 * 1024:
+        return None
+    return (
+        f"Built image is {size_bytes} bytes, above the platform limit of {limit_mb} MB."
     )
 
 
@@ -404,6 +415,15 @@ def _interrupt_execution(
     ts = _timestamp()
     reason = _interrupted_reason(startup=startup)
     request.attempts += 1
+    if settings.execution_scratch_enabled:
+        try:
+            ScratchClient().release(str(request.id))
+        except ScratchError as exc:
+            logger.warning(
+                "Could not release interrupted scratch allocation %s: %s",
+                request.id,
+                exc,
+            )
 
     if request.attempts >= MAX_WORK_ATTEMPTS:
         detail = f"Execution interrupted ({reason}) for the second time; not retrying."
@@ -451,6 +471,47 @@ def recover_interrupted_work(db: Session) -> None:
             f"[{_timestamp()}] Cancellation completed after worker restart",
         )
         transition_to(db, request, ExecutionRequestStatus.CANCELLED, "worker restarted")
+
+
+def reconcile_scratch(db: Session) -> None:
+    """Release scratch allocations that no live execution can own.
+
+    A worker restart can leave allocations behind. Interrupted executions are
+    requeued or failed first; this sweep clears any remaining allocations whose
+    execution request is terminal or no longer exists.
+    """
+    if not settings.execution_scratch_enabled:
+        return
+    try:
+        allocations = ScratchClient().list_allocations()
+    except ScratchError as exc:
+        logger.warning("Could not reconcile scratch allocations: %s", exc)
+        return
+
+    live_ids = {
+        str(request_id)
+        for (request_id,) in db.query(ExecutionRequest.id).filter(
+            ExecutionRequest.status.in_(
+                [
+                    ExecutionRequestStatus.PENDING,
+                    ExecutionRequestStatus.RUNNING,
+                    ExecutionRequestStatus.CANCELLING,
+                ]
+            )
+        )
+    }
+    client = ScratchClient()
+    for allocation in allocations:
+        request_id = str(allocation.get("id", ""))
+        if not request_id or request_id in live_ids:
+            continue
+        try:
+            client.release(request_id)
+            logger.info("Released orphaned scratch allocation %s", request_id)
+        except ScratchError as exc:
+            logger.warning(
+                "Could not release scratch allocation %s: %s", request_id, exc
+            )
 
 
 def sweep_stale_work(db: Session) -> None:
@@ -618,12 +679,8 @@ def process_build(db: Session, build: BuildRequest) -> None:
         )
         return
 
-    max_image_bytes = settings.max_build_image_mb * 1024 * 1024
-    if result.image_size_bytes and result.image_size_bytes > max_image_bytes:
-        detail = (
-            f"Built image is {result.image_size_bytes} bytes, above the platform "
-            f"limit of {settings.max_build_image_mb} MB."
-        )
+    detail = _image_size_error(result.image_size_bytes, settings.max_build_image_mb)
+    if detail is not None:
         build.log = f"{preamble}\n[{build_end}] BUILD FAILED: {detail}"
         bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
         bundle.build_error = detail
@@ -701,7 +758,10 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     ts = _timestamp()
     bundle = db.get(AnalysisBundle, request.analysis_bundle_id)
     if bundle is None:
-        request.log = f"[{ts}] EXECUTION FAILED: bundle not found (id={request.analysis_bundle_id})"
+        request.log = (
+            f"[{ts}] EXECUTION FAILED: bundle not found "
+            f"(id={request.analysis_bundle_id})"
+        )
         db.commit()
         _emit_execution_event(
             db,
@@ -802,7 +862,10 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     try:
         interpreter = Interpreter(interpreter_str)
     except ValueError:
-        request.log = f"[{_timestamp()}] EXECUTION FAILED: unknown interpreter '{interpreter_str}'"
+        request.log = (
+            f"[{_timestamp()}] EXECUTION FAILED: "
+            f"unknown interpreter '{interpreter_str}'"
+        )
         db.commit()
         _emit_execution_event(
             db,
@@ -830,7 +893,8 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     exec_start = _timestamp()
     preamble = (
         f"[{exec_start}] EXECUTION STARTED\n"
-        f"[exec] bundle={bundle.name} interpreter={interpreter_str} entrypoint={entrypoint}\n"
+        f"[exec] bundle={bundle.name} interpreter={interpreter_str} "
+        f"entrypoint={entrypoint}\n"
         f"[exec] command={' '.join(command)}\n"
         f"[exec] image={image}\n"
         f"[exec] timeout={timeout}s"
@@ -1055,6 +1119,7 @@ def main():
                 # The first successful connection is the moment this process can
                 # see the work its predecessor left behind.
                 recover_interrupted_work(db)
+                reconcile_scratch(db)
                 recovered = True
 
             sweep_stale_work(db)

@@ -50,3 +50,6 @@ class ScratchClient:
 
     def status(self) -> dict:
         return self._request({"op": "status"})
+
+    def list_allocations(self) -> list[dict]:
+        return self._request({"op": "list"})["allocations"]

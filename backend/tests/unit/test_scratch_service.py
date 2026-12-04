@@ -24,6 +24,8 @@ class _Handler(socketserver.StreamRequestHandler):
             response = {"ok": True}
         elif request["op"] == "status":
             response = {"ok": True, "free_bytes": 1024}
+        elif request["op"] == "list":
+            response = {"ok": True, "allocations": [{"id": "request-1"}]}
         elif request["op"] == "fail":
             response = {"ok": False, "error": "boom"}
         else:
@@ -58,6 +60,7 @@ def test_allocate_release_and_status(socket_path):
     assert client.allocate("request-1", 128) == Path("/scratch/request-1")
     client.release("request-1")
     assert client.status()["free_bytes"] == 1024
+    assert client.list_allocations() == [{"id": "request-1"}]
 
 
 def test_provisioner_error_is_reported(socket_path):

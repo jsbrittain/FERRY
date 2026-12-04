@@ -352,3 +352,62 @@ def test_execute_request_allocates_and_releases_scratch(
     kwargs = mock_instance.run.call_args.kwargs
     assert kwargs["scratch_dir"] == analysis_dir.parent / "scratch" / str(request.id)
     assert kwargs["workflow"] is False
+
+
+def test_reconcile_scratch_releases_terminal_allocations(
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    monkeypatch,
+):
+    from worker.main import reconcile_scratch
+
+    monkeypatch.setattr("worker.main.settings.execution_scratch_enabled", True)
+    pending = _make_execution_request(
+        db_session,
+        project,
+        _make_bundle(
+            db_session, project, execution_environment, execution_image, resource
+        ),
+        worker_test_user,
+    )
+    terminal = _make_execution_request(
+        db_session,
+        project,
+        _make_bundle(
+            db_session, project, execution_environment, execution_image, resource
+        ),
+        worker_test_user,
+    )
+    terminal.status = ExecutionRequestStatus.COMPLETED
+    db_session.commit()
+
+    class FakeScratch:
+        def __init__(self):
+            self.released = []
+
+        def list_allocations(self):
+            return [{"id": str(pending.id)}, {"id": str(terminal.id)}]
+
+        def release(self, request_id):
+            self.released.append(request_id)
+
+    fake = FakeScratch()
+    monkeypatch.setattr("worker.main.ScratchClient", lambda: fake)
+
+    reconcile_scratch(db_session)
+
+    assert fake.released == [str(terminal.id)]
+
+
+def test_build_image_size_limit():
+    from worker.main import _image_size_error
+
+    assert _image_size_error(0, 1) is None
+    assert _image_size_error(1024 * 1024, 1) is None
+    error = _image_size_error(2 * 1024 * 1024, 1)
+    assert error is not None
+    assert "above the platform limit" in error
