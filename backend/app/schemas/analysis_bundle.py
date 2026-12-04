@@ -45,7 +45,6 @@ class AnalysisBundleCreate(BaseModel):
     entrypoint: str = ""
     interpreter: Interpreter = Interpreter.PYTHON
     arguments: str = ""
-    source_path: str = ""
     description: str = ""
     resource_identifiers: list[str] = []
     outputs: list[str] = []
@@ -119,7 +118,6 @@ class AnalysisBundleUpdate(BaseModel):
     entrypoint: str | None = None
     interpreter: Interpreter | None = None
     arguments: str | None = None
-    source_path: str | None = None
     description: str | None = None
     resource_identifiers: list[str] | None = None
     outputs: list[str] | None = None

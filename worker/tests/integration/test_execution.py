@@ -411,3 +411,18 @@ def test_build_image_size_limit():
     error = _image_size_error(2 * 1024 * 1024, 1)
     assert error is not None
     assert "above the platform limit" in error
+
+
+def test_resolve_analysis_dir_rejects_escape(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from worker.main import resolve_analysis_dir
+
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", tmp_path)
+    bundle = SimpleNamespace(id="bundle-id", source_path="../../etc")
+    try:
+        resolve_analysis_dir(bundle)
+    except ValueError as exc:
+        assert "escapes the bundle store" in str(exc)
+    else:
+        raise AssertionError("path escape was not rejected")

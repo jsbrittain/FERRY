@@ -246,3 +246,31 @@ def test_gc_removes_orphaned_image_and_clears_terminal_reference(
     assert db_session.get(ExecutionImage, image.id) is None
     db_session.refresh(bundle)
     assert bundle.execution_image_id is None
+
+
+def test_select_images_protects_images_for_pending_execution(
+    db_session, project, admin_user, environment
+):
+    image = _image(db_session, environment, "ferry/test:queued", "g")
+    bundle = _bundle(
+        db_session,
+        project,
+        admin_user,
+        environment,
+        AnalysisBundleStatus.REJECTED,
+        image,
+    )
+    db_session.add(
+        ExecutionRequest(
+            project_id=project.id,
+            analysis_bundle_id=bundle.id,
+            name="Queued execution",
+            status=ExecutionRequestStatus.PENDING,
+            requested_by_id=admin_user.id,
+        )
+    )
+    db_session.commit()
+
+    selected = {item.id for item in retention_service.select_images(db_session)}
+
+    assert image.id not in selected

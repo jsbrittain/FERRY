@@ -70,6 +70,21 @@ fi
 chown root:docker "${SOCKET_DIR}"
 chmod 0750 "${SOCKET_DIR}"
 
+INSTALL_DIR="/usr/local/lib/ferry"
+ENV_FILE="/etc/ferry-storage.env"
+install -d -m 0755 -o root -g root "${INSTALL_DIR}"
+install -m 0755 -o root -g root "${REPO_ROOT}/scripts/ferry-storage-provisioner.py" "${INSTALL_DIR}/ferry-storage-provisioner.py"
+if [ "$(stat -c '%U' "${INSTALL_DIR}/ferry-storage-provisioner.py")" != "root" ] || [ -n "$(find "${INSTALL_DIR}/ferry-storage-provisioner.py" -perm /022 -print -quit)" ]; then
+  echo "ERROR: installed provisioner is not root-owned and non-writable" >&2
+  exit 1
+fi
+cat > "${ENV_FILE}" <<EOF
+FERRY_STORAGE_MAX_MB=${STORAGE_MAX_MB}
+FERRY_STORAGE_MIN_FREE_MB=${STORAGE_MIN_FREE_MB}
+EOF
+chown root:root "${ENV_FILE}"
+chmod 0644 "${ENV_FILE}"
+
 UNIT_PATH="/etc/systemd/system/${SERVICE_NAME}.service"
 cat > "${UNIT_PATH}" <<EOF
 [Unit]
@@ -81,7 +96,8 @@ Before=docker.service
 Type=simple
 User=root
 Group=root
-ExecStart=/usr/bin/python3 ${REPO_ROOT}/scripts/ferry-storage-provisioner.py --root ${SCRATCH_ROOT} --socket ${SOCKET_PATH} --max-mb ${STORAGE_MAX_MB} --min-free-mb ${STORAGE_MIN_FREE_MB}
+EnvironmentFile=${ENV_FILE}
+ExecStart=/usr/bin/python3 ${INSTALL_DIR}/ferry-storage-provisioner.py --root ${SCRATCH_ROOT} --socket ${SOCKET_PATH}
 Restart=on-failure
 RestartSec=2
 

@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import docker
+from docker.errors import DockerException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -212,6 +214,15 @@ def get_bundles_ready_for_execution(db: Session) -> list[AnalysisBundle]:
     )
 
 
+def _remove_image_reference(image_reference: str) -> None:
+    try:
+        docker.from_env().images.remove(image_reference, force=True)
+    except DockerException as exc:
+        logger.warning(
+            "Could not remove rejected build image %s: %s", image_reference, exc
+        )
+
+
 def _image_size_error(size_bytes: int, limit_mb: int) -> str | None:
     if not size_bytes:
         return None
@@ -273,6 +284,18 @@ def _compare_resolved_containers(stdout: str, declared: list[str]) -> str | None
 MAX_CHECK_SECONDS = 600
 
 
+def resolve_analysis_dir(bundle: AnalysisBundle) -> Path:
+    """Return the bundle store directory, rejecting any path escape."""
+    base = ANALYSIS_ROOT.resolve()
+    relative = bundle.source_path or str(bundle.id)
+    candidate = (base / relative).resolve()
+    if not candidate.is_relative_to(base):
+        raise ValueError(
+            f"Analysis source path escapes the bundle store: {bundle.source_path}"
+        )
+    return candidate
+
+
 def _run_static_check(
     db: Session,
     bundle: AnalysisBundle,
@@ -282,9 +305,10 @@ def _run_static_check(
 ) -> tuple[bool, str]:
     """Check that the bundle assembles. Never executes the analysis."""
     interpreter = Interpreter(bundle.interpreter or "python")
-    analysis_dir = (
-        ANALYSIS_ROOT / bundle.source_path if bundle.source_path else ANALYSIS_ROOT
-    )
+    try:
+        analysis_dir = resolve_analysis_dir(bundle)
+    except ValueError as exc:
+        return False, str(exc)
     command = build_check_command(
         interpreter=interpreter,
         entrypoint=bundle.entrypoint,
@@ -608,6 +632,27 @@ def process_build(db: Session, build: BuildRequest) -> None:
         .first()
     )
     if existing is not None:
+        size_bytes = existing.size_bytes
+        if not size_bytes:
+            try:
+                size_bytes = int(
+                    docker.from_env()
+                    .images.get(existing.image_reference)
+                    .attrs.get("Size", 0)
+                )
+                existing.size_bytes = size_bytes
+                db.commit()
+            except DockerException:
+                size_bytes = 0
+        detail = _image_size_error(size_bytes, settings.max_build_image_mb)
+        if detail is not None:
+            build.log = f"[{ts}] BUILD FAILED: {detail}"
+            bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
+            bundle.build_error = detail
+            db.commit()
+            build_transition_to(db, build, BuildRequestStatus.FAILED, detail)
+            _return_bundle_to_draft(db, bundle, reason="build_failed", detail=detail)
+            return
         log = (
             f"[{ts}] BUILD CACHE HIT\n"
             f"[build] builder={build.builder_type} runtime={env.runtime}\n"
@@ -681,6 +726,7 @@ def process_build(db: Session, build: BuildRequest) -> None:
 
     detail = _image_size_error(result.image_size_bytes, settings.max_build_image_mb)
     if detail is not None:
+        _remove_image_reference(result.image_reference)
         build.log = f"{preamble}\n[{build_end}] BUILD FAILED: {detail}"
         bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILD_FAILED
         bundle.build_error = detail
@@ -821,9 +867,16 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         transition_to(db, request, ExecutionRequestStatus.FAILED, "no image reference")
         return
 
-    analysis_dir = (
-        ANALYSIS_ROOT / bundle.source_path if bundle.source_path else ANALYSIS_ROOT
-    )
+    try:
+        analysis_dir = resolve_analysis_dir(bundle)
+    except ValueError as exc:
+        request.log = f"{ts} EXECUTION FAILED: {exc}"
+        db.commit()
+        _emit_execution_event(
+            db, AuditEventType.EXECUTION_FAILED, request, {"failure_reason": str(exc)}
+        )
+        transition_to(db, request, ExecutionRequestStatus.FAILED, str(exc))
+        return
     if not analysis_dir.is_dir():
         request.log = (
             f"[{ts}] EXECUTION FAILED: analysis directory not found: {analysis_dir}"

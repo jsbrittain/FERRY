@@ -56,6 +56,22 @@ else
   echo "  [WARN] Execution storage path not found: $OUTPUT_DIR"
 fi
 
+# Check the host scratch provisioner when scratch quotas are enabled.
+SCRATCH_ENABLED="true"
+if [ -f "$FERRY_HOME/.env" ]; then
+  ENV_SCRATCH="$(sed -n 's/^EXECUTION_SCRATCH_ENABLED=//p' "$FERRY_HOME/.env" | tail -1)"
+  [ -n "$ENV_SCRATCH" ] && SCRATCH_ENABLED="$ENV_SCRATCH"
+fi
+if [ "${SCRATCH_ENABLED,,}" != "false" ]; then
+  if systemctl is-active --quiet ferry-storage && [ -S /run/ferry/storage.sock ]; then
+    echo "  [PASS] Scratch provisioner"
+  else
+    echo "  [FAIL] Scratch provisioner is not active or its socket is missing"
+    echo "         Run: sudo ./scripts/setup-storage.sh"
+    ERRORS=$((ERRORS + 1))
+  fi
+fi
+
 # Check compose file exists
 if [ -f "$COMPOSE_FILE" ]; then
   echo "  [PASS] docker-compose.yml found"

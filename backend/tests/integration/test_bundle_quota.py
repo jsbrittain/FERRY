@@ -94,3 +94,19 @@ def test_requested_quota_cannot_exceed_platform_maximum(client, project, environ
         },
     )
     assert response.status_code == 422
+
+
+def test_source_path_is_not_client_controlled(client, project, environment):
+    response = client.post(
+        f"/api/projects/{project.id}/bundles",
+        json={
+            "name": "Path test",
+            "execution_environment_id": str(environment.id),
+            "version": "1.0.0",
+            "entrypoint": "run.py",
+            "source_path": "../../etc",
+        },
+    )
+    assert response.status_code == 201
+    # The field is internal; extra client input is ignored.
+    assert response.json()["source_path"] == ""
