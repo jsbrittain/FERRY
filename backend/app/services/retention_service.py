@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.models.analysis_bundle import AnalysisBundle, AnalysisBundleStatus
 from app.models.build_request import BuildRequest, BuildRequestStatus
 from app.models.execution_image import ExecutionImage
-from app.models.execution_request import ExecutionRequest
+from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
 from app.models.output_set import OutputSet, OutputSetStatus
 from app.services.output_service import OUTPUT_ROOT
 
@@ -53,6 +53,26 @@ def _live_image_ids(db: Session) -> set:
         .filter(
             BuildRequest.execution_image_id.isnot(None),
             BuildRequest.status.in_(LIVE_BUILD_STATUSES),
+        )
+        .all()
+    ):
+        image_ids.add(image_id)
+    # An execution can still need the image after its bundle has been
+    # superseded or rejected; protect the image until the request terminates.
+    for (image_id,) in (
+        db.query(AnalysisBundle.execution_image_id)
+        .join(
+            ExecutionRequest, ExecutionRequest.analysis_bundle_id == AnalysisBundle.id
+        )
+        .filter(
+            AnalysisBundle.execution_image_id.isnot(None),
+            ExecutionRequest.status.in_(
+                [
+                    ExecutionRequestStatus.PENDING,
+                    ExecutionRequestStatus.RUNNING,
+                    ExecutionRequestStatus.CANCELLING,
+                ]
+            ),
         )
         .all()
     ):

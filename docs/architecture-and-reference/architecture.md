@@ -906,6 +906,20 @@ A single Analysis Bundle may be used to create many Execution Requests.
 
 For task-oriented guidance on requesting execution, see the [Researcher Guide](../user-guides/researcher.md#execution).
 
+### Runtime scratch and quota governance
+
+Executions run on a host-provisioned XFS scratch filesystem with project quotas.
+The worker requests an allocation from the host provisioner, mounts it at
+`/work` and `/output` (and `/var/lib/docker` for the workflow class), and
+releases it when the execution ends. The container rootfs is read-only and the
+analysis bundle is bind-mounted read-only at `/analysis`.
+
+Bundles may request a runtime scratch quota. The platform default applies when
+there is no request. A moderator approves or adjusts the quota within the
+platform maximum at bundle approval; the approved value is snapshotted onto each
+ExecutionRequest. Build images are separately limited by the platform build-image
+size setting, because the build happens before moderation.
+
 ### Request Model
 
 ```
@@ -915,6 +929,7 @@ ExecutionRequest
 ├── analysis_bundle_id      (FK → AnalysisBundle)
 ├── name                    (human-readable label)
 ├── timeout_seconds         (default 3600, minimum 60)
+├── disk_limit_mb           (approved runtime scratch quota snapshot)
 ├── parameter_overrides     (JSON dict, reserved for future parameter overrides)
 ├── status                  (enum: pending, running, completed, failed, cancelled)
 ├── log                     (execution log text)

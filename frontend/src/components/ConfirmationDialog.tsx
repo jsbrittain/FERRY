@@ -10,6 +10,10 @@ interface ConfirmationDialogProps {
   onCancel: () => void;
   requireReason?: boolean;
   reasonLabel?: string;
+  inputLabel?: string;
+  inputValue?: string;
+  inputPlaceholder?: string;
+  onInputChange?: (value: string) => void;
 }
 
 const MAX_REASON_LENGTH = 2000;
@@ -22,6 +26,10 @@ export function ConfirmationDialog({
   onCancel,
   requireReason,
   reasonLabel = "Reason for cancellation",
+  inputLabel,
+  inputValue,
+  inputPlaceholder,
+  onInputChange,
 }: ConfirmationDialogProps) {
   const [reason, setReason] = useState("");
 
@@ -114,6 +122,38 @@ export function ConfirmationDialog({
                   : `${reason.length} / ${MAX_REASON_LENGTH}`}
             </div>
           </>
+        )}
+
+        {inputLabel && onInputChange !== undefined && (
+          <div style={{ marginBottom: "var(--spacing-md)" }}>
+            <label
+              htmlFor="confirm-input"
+              style={{
+                display: "block",
+                fontSize: "0.9rem",
+                fontWeight: 500,
+                marginBottom: "var(--spacing-xs)",
+              }}
+            >
+              {inputLabel}
+            </label>
+            <input
+              id="confirm-input"
+              type="number"
+              min="1"
+              value={inputValue ?? ""}
+              onChange={(e) => onInputChange(e.target.value)}
+              placeholder={inputPlaceholder}
+              style={{
+                width: "100%",
+                padding: "var(--spacing-sm)",
+                border: "1px solid var(--color-border)",
+                borderRadius: "var(--radius-md)",
+                fontSize: "0.9rem",
+                boxSizing: "border-box",
+              }}
+            />
+          </div>
         )}
 
         <div

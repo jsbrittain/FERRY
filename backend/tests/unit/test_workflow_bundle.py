@@ -192,3 +192,23 @@ class TestSupersedeBundle:
             ValueError, match="Cannot supersede bundle in state: submitted"
         ):
             supersede_bundle(mock_db, submitted_bundle)
+
+
+class TestBundleDiskQuota:
+    def test_approval_uses_requested_quota(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PASSED
+        submitted_bundle.requested_disk_mb = 4096
+
+        result = approve_bundle(mock_db, submitted_bundle)
+
+        assert result.approved_disk_mb == 4096
+
+    def test_moderator_can_override_quota(self, mock_db, submitted_bundle):
+        submitted_bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_READY
+        submitted_bundle.check_status = BundleCheckStatus.PASSED
+        submitted_bundle.requested_disk_mb = 4096
+
+        result = approve_bundle(mock_db, submitted_bundle, approved_disk_mb=2048)
+
+        assert result.approved_disk_mb == 2048

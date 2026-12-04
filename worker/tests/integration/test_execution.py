@@ -8,7 +8,6 @@ events, mount resolution, and cancellation.
 from unittest.mock import MagicMock, patch
 
 import pytest
-
 from worker.main import execute_request, resolve_mounts
 
 from app.execution.base import CancelledError
@@ -17,10 +16,9 @@ from app.models.analysis_bundle import (
     AnalysisBundleBuildStatus,
     AnalysisBundleStatus,
 )
-from app.models.audit_event import AuditEvent, AuditEventType, WORKER_USER_ID
+from app.models.audit_event import WORKER_USER_ID, AuditEvent, AuditEventType
 from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
 from app.models.output_set import OutputSet
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -98,7 +96,11 @@ def test_execute_request_successful(
     monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
 
     bundle = _make_bundle(
-        db_session, project, execution_environment, execution_image, resource,
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
         source_path=analysis_dir.name,
     )
     request = _make_execution_request(db_session, project, bundle, worker_test_user)
@@ -154,7 +156,11 @@ def test_execute_request_cancelled(
     monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
 
     bundle = _make_bundle(
-        db_session, project, execution_environment, execution_image, resource,
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
         source_path=analysis_dir.name,
     )
     request = _make_execution_request(db_session, project, bundle, worker_test_user)
@@ -237,7 +243,11 @@ def test_execute_request_validation_failure(
     """Validation checks on bundle fields correctly transition to FAILED."""
     monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
     bundle = _make_bundle(
-        db_session, project, execution_environment, execution_image, resource,
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
         source_path=analysis_dir.name,
     )
     setup_fn(bundle)
@@ -270,14 +280,149 @@ def test_execute_request_validation_failure(
 
 
 def test_resolve_mounts_valid(
-    db_session, project, execution_environment, execution_image, resource,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
 ):
     """Valid resources produce correctly structured mounts."""
     bundle = _make_bundle(
-        db_session, project, execution_environment, execution_image, resource,
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
     )
     mounts = resolve_mounts(bundle, db_session)
     assert len(mounts) > 0
     for _source, target, read_only in mounts:
         assert target.startswith("/data/")
         assert read_only is True
+
+
+@patch("worker.main.DockerExecutor")
+def test_execute_request_allocates_and_releases_scratch(
+    mock_docker_cls,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    analysis_dir,
+    monkeypatch,
+):
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
+    monkeypatch.setattr("worker.main.settings.execution_scratch_enabled", True)
+
+    class FakeScratch:
+        def __init__(self):
+            self.allocated = []
+            self.released = []
+
+        def allocate(self, request_id, size_mb):
+            self.allocated.append((request_id, size_mb))
+            return analysis_dir.parent / "scratch" / request_id
+
+        def release(self, request_id):
+            self.released.append(request_id)
+
+    fake = FakeScratch()
+    monkeypatch.setattr("worker.main.ScratchClient", lambda: fake)
+
+    bundle = _make_bundle(
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
+        source_path=analysis_dir.name,
+    )
+    request = _make_execution_request(db_session, project, bundle, worker_test_user)
+
+    mock_instance = MagicMock()
+    mock_instance.run.return_value = MagicMock(exit_code=0, stdout="", stderr="")
+    mock_docker_cls.return_value = mock_instance
+
+    execute_request(db_session, request)
+
+    assert fake.allocated and fake.allocated[0][0] == str(request.id)
+    assert fake.released == [str(request.id)]
+    kwargs = mock_instance.run.call_args.kwargs
+    assert kwargs["scratch_dir"] == analysis_dir.parent / "scratch" / str(request.id)
+    assert kwargs["workflow"] is False
+
+
+def test_reconcile_scratch_releases_terminal_allocations(
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    monkeypatch,
+):
+    from worker.main import reconcile_scratch
+
+    monkeypatch.setattr("worker.main.settings.execution_scratch_enabled", True)
+    pending = _make_execution_request(
+        db_session,
+        project,
+        _make_bundle(
+            db_session, project, execution_environment, execution_image, resource
+        ),
+        worker_test_user,
+    )
+    terminal = _make_execution_request(
+        db_session,
+        project,
+        _make_bundle(
+            db_session, project, execution_environment, execution_image, resource
+        ),
+        worker_test_user,
+    )
+    terminal.status = ExecutionRequestStatus.COMPLETED
+    db_session.commit()
+
+    class FakeScratch:
+        def __init__(self):
+            self.released = []
+
+        def list_allocations(self):
+            return [{"id": str(pending.id)}, {"id": str(terminal.id)}]
+
+        def release(self, request_id):
+            self.released.append(request_id)
+
+    fake = FakeScratch()
+    monkeypatch.setattr("worker.main.ScratchClient", lambda: fake)
+
+    reconcile_scratch(db_session)
+
+    assert fake.released == [str(terminal.id)]
+
+
+def test_build_image_size_limit():
+    from worker.main import _image_size_error
+
+    assert _image_size_error(0, 1) is None
+    assert _image_size_error(1024 * 1024, 1) is None
+    error = _image_size_error(2 * 1024 * 1024, 1)
+    assert error is not None
+    assert "above the platform limit" in error
+
+
+def test_resolve_analysis_dir_rejects_escape(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from worker.main import resolve_analysis_dir
+
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", tmp_path)
+    bundle = SimpleNamespace(id="bundle-id", source_path="../../etc")
+    try:
+        resolve_analysis_dir(bundle)
+    except ValueError as exc:
+        assert "escapes the bundle store" in str(exc)
+    else:
+        raise AssertionError("path escape was not rejected")

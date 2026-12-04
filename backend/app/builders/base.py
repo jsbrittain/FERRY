@@ -9,6 +9,7 @@ class BuildResult:
     image_reference: str = ""
     build_log: str = ""
     duration_seconds: float = 0.0
+    image_size_bytes: int = 0
 
 
 class EnvironmentBuilder(ABC):

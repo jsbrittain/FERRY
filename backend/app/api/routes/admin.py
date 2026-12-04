@@ -26,7 +26,11 @@ from app.models.platform_setting import SettingKey
 from app.models.user import User
 from app.schemas.ai_bundle_review import AIBundleReviewRead
 from app.schemas.ai_output_set_review import AIOutputSetReviewRead
-from app.schemas.analysis_bundle import AnalysisBundleRead, RejectBundleRequest
+from app.schemas.analysis_bundle import (
+    AnalysisBundleRead,
+    ApproveBundleRequest,
+    RejectBundleRequest,
+)
 from app.schemas.audit_event import AuditEventList
 from app.schemas.data_resource import DataResourceRead
 from app.schemas.execution_environment import ExecutionEnvironmentAdminRead
@@ -1284,6 +1288,8 @@ def _admin_bundle_to_read(
         images=bundle.images or [],
         source_repo=bundle.source_repo,
         source_commit=bundle.source_commit,
+        requested_disk_mb=bundle.requested_disk_mb,
+        approved_disk_mb=bundle.approved_disk_mb,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
         build_error=bundle.build_error,
@@ -1313,6 +1319,7 @@ def _get_admin_bundle(bundle_id: str, db: Session) -> AnalysisBundle:
 )
 def post_admin_approve_bundle(
     bundle_id: str,
+    body: ApproveBundleRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -1330,7 +1337,11 @@ def post_admin_approve_bundle(
             detail="You cannot moderate your own work",
         )
     try:
-        approve_bundle(db, bundle)
+        approve_bundle(
+            db,
+            bundle,
+            approved_disk_mb=body.approved_disk_mb if body else None,
+        )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1343,7 +1354,11 @@ def post_admin_approve_bundle(
         project_id=bundle.project_id,
         resource_type="analysis_bundle",
         resource_id=bundle.id,
-        metadata={"bundle_name": bundle.name},
+        metadata={
+            "bundle_name": bundle.name,
+            "requested_disk_mb": bundle.requested_disk_mb,
+            "approved_disk_mb": bundle.approved_disk_mb,
+        },
     )
     db.commit()
     db.refresh(bundle)

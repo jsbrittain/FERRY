@@ -135,7 +135,7 @@ download and develop against locally.
 
 ## Execution
 
-Once a bundle is approved (transitioned to **APPROVED_FOR_EXECUTION** by a moderator), you can request execution.
+Once a bundle is approved (transitioned to **APPROVED_FOR_EXECUTION** by a moderator), you can request execution. If your analysis needs more scratch disk than the platform default, enter a requested quota when creating or editing the bundle; the moderator can approve or adjust it at review.
 
 ### Requesting execution
 

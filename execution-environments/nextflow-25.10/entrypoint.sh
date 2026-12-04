@@ -22,4 +22,11 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
+# Task images are built into this image as a compressed tarball. Load them into
+# the quota-backed inner data root before the workflow starts.
+if [ -f /opt/ferry/images.tar.gz ]; then
+    echo "ferry: loading preloaded task images" >&2
+    docker load -i /opt/ferry/images.tar.gz
+fi
+
 exec "$@"

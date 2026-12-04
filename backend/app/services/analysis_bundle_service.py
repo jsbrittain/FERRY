@@ -3,6 +3,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.analysis_bundle import (
     AnalysisBundle,
     AnalysisBundleDataResource,
@@ -171,6 +172,16 @@ def create_bundle(
             ee_id = uuid.UUID(ee_id)
         validate_execution_environment(ee_id, db)
 
+    requested_disk_mb = data.get("requested_disk_mb", 0)
+    if (
+        not isinstance(requested_disk_mb, int)
+        or requested_disk_mb < 0
+        or requested_disk_mb > settings.max_execution_disk_mb
+    ):
+        raise ValueError(
+            f"requested_disk_mb must be between 0 and {settings.max_execution_disk_mb}"
+        )
+
     bundle = AnalysisBundle(
         project_id=project_id,
         created_by_id=created_by_id,
@@ -188,6 +199,7 @@ def create_bundle(
         source_repo=data.get("source_repo", ""),
         source_commit=data.get("source_commit", ""),
         build_strategy=data.get("build_strategy", BuildStrategy.INSTITUTIONAL),
+        requested_disk_mb=requested_disk_mb,
     )
     db.add(bundle)
     db.flush()
@@ -296,6 +308,19 @@ def update_bundle(db: Session, bundle_id: uuid.UUID, data: dict) -> AnalysisBund
             bundle.build_strategy = BuildStrategy(strategy)
         except ValueError:
             raise ValueError(f"Invalid build strategy: {strategy}")
+
+    if "requested_disk_mb" in update_data:
+        requested = update_data["requested_disk_mb"]
+        if (
+            not isinstance(requested, int)
+            or requested < 0
+            or requested > settings.max_execution_disk_mb
+        ):
+            raise ValueError(
+                "requested_disk_mb must be between 0 and "
+                f"{settings.max_execution_disk_mb}"
+            )
+        bundle.requested_disk_mb = requested
 
     if "resource_identifiers" in update_data:
         resources = validate_resources(

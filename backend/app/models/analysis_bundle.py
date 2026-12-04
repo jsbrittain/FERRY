@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -90,6 +90,12 @@ class AnalysisBundle(Base):
     # bundle's ferry.yml at upload so a reviewer can see exactly what will run
     # before approving. Empty for other interpreters.
     images: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # Requested runtime scratch quota. Zero means the platform default.
+    requested_disk_mb: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    # Set at approval; the value copied onto each execution request.
+    approved_disk_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_repo: Mapped[str] = mapped_column(Text, nullable=False, default="")
     source_commit: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     build_strategy: Mapped[BuildStrategy] = mapped_column(

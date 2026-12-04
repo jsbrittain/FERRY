@@ -135,6 +135,8 @@ export interface AnalysisBundle {
   resource_identifiers: string[];
   outputs: string[];
   parameters: Record<string, unknown>;
+  requested_disk_mb: number;
+  approved_disk_mb: number | null;
   created_at: string;
   updated_at: string;
   ai_review: AIBundleReview | null;
@@ -154,6 +156,7 @@ export interface AnalysisBundleCreate {
   outputs?: string[];
   parameters?: Record<string, unknown>;
   build_strategy?: string;
+  requested_disk_mb?: number;
   status?: string;
 }
 
@@ -169,6 +172,7 @@ export interface AnalysisBundleUpdate {
   outputs?: string[];
   parameters?: Record<string, unknown>;
   build_strategy?: string;
+  requested_disk_mb?: number;
 }
 
 export interface ExecutionRequest {
@@ -711,10 +715,14 @@ export async function submitBundle(
 
 export async function approveBundle(
   bundleId: string,
+  approvedDiskMb?: number,
 ): Promise<AnalysisBundle> {
   return request<AnalysisBundle>(
     `/api/admin/bundles/${bundleId}/approve`,
-    { method: "POST" },
+    {
+      method: "POST",
+      ...(approvedDiskMb ? { data: { approved_disk_mb: approvedDiskMb } } : {}),
+    },
   );
 }
 

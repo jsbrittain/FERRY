@@ -26,6 +26,8 @@ class ExecutionProfile:
     user: str | None = None
     # Process limit. None leaves the executor default.
     pids_limit: int | None = None
+    # Whether the class needs a private Docker data root in job scratch.
+    workflow: bool = False
 
 
 STANDARD = ExecutionProfile(name=STANDARD_PROFILE_NAME)
@@ -45,5 +47,6 @@ def profile_for(runtime: str) -> ExecutionProfile:
             runtime="sysbox-runc",
             user="root",
             pids_limit=settings.execution_workflow_pids_limit,
+            workflow=True,
         )
     return STANDARD

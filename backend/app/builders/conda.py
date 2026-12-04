@@ -122,10 +122,13 @@ class CondaBuilder(EnvironmentBuilder):
 
             duration = time.time() - start
             ref = image.tags[0] if image.tags else image_tag
+            attrs = getattr(image, "attrs", {}) or {}
+            size_bytes = int(attrs.get("Size", 0) or 0)
             return BuildResult(
                 image_reference=ref,
                 build_log="\n".join(build_log_lines),
                 duration_seconds=duration,
+                image_size_bytes=size_bytes,
             )
         finally:
             shutil.rmtree(context_dir, ignore_errors=True)

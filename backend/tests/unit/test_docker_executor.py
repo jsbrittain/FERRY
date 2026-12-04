@@ -457,3 +457,53 @@ class TestContainerLifecycle:
         assert "stdout truncated at 5 bytes" in result.stdout
         assert "ghijk" in result.stderr
         assert "stderr truncated at 5 bytes" in result.stderr
+
+
+class TestScratchExecution:
+    def test_scratch_bind_mounts_and_read_only_rootfs(self, tmp_path: Path):
+        executor, client, container = _executor()
+        analysis = tmp_path / "analysis"
+        analysis.mkdir()
+        scratch = tmp_path / "scratch"
+
+        with (
+            patch.object(executor, "_put_directory") as put_directory,
+            patch.object(executor, "_extract_output"),
+        ):
+            executor.run(
+                image="test:latest",
+                analysis_dir=analysis,
+                command=["python", "run.py"],
+                mounts=[],
+                output_dir=tmp_path / "out",
+                timeout=60,
+                env={},
+                scratch_dir=scratch,
+                workflow=True,
+            )
+
+        kwargs = client.containers.create.call_args.kwargs
+        volumes = kwargs["volumes"]
+        # Sysbox's inner daemon needs a writable cgroup path, so the workflow
+        # class does not use a read-only rootfs. Its writable state is still
+        # confined to the quota-backed mounts.
+        assert kwargs["read_only"] is False
+        assert volumes[str(analysis.resolve())] == {
+            "bind": "/analysis",
+            "mode": "ro",
+        }
+        assert volumes[str((scratch / "work").resolve())] == {
+            "bind": "/work",
+            "mode": "rw",
+        }
+        assert volumes[str((scratch / "output").resolve())] == {
+            "bind": "/output",
+            "mode": "rw",
+        }
+        assert volumes[str((scratch / "docker").resolve())] == {
+            "bind": "/var/lib/docker",
+            "mode": "rw",
+        }
+        assert "/run" in kwargs["tmpfs"]
+        put_directory.assert_not_called()
+        container.remove.assert_called_once_with(force=True)

@@ -61,6 +61,8 @@ runners that already provide a Docker daemon, and `make ci-clean` tears it down.
 |----------|---------|
 | Docker Engine | Execute analysis containers |
 | Sysbox runtime | Nested containers for the Nextflow workflow class |
+| Python 3 and `xfsprogs` | Host scratch provisioner and per-job XFS project quotas |
+| Quota-enabled XFS scratch volume | Per-job runtime disk limits |
 | Persistent volume | PostgreSQL data directory |
 | Persistent volume | Redis data directory |
 | Persistent volume | Bundle store (uploaded analysis archives) |

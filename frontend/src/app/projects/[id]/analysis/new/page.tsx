@@ -33,6 +33,7 @@ export default function CreateAnalysisPage() {
   const [selectedResources, setSelectedResources] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [buildStrategy, setBuildStrategy] = useState("institutional");
+  const [requestedDiskGb, setRequestedDiskGb] = useState("");
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -80,6 +81,12 @@ export default function CreateAnalysisPage() {
     formData.append("description", description.trim());
     formData.append("resource_identifiers", JSON.stringify(selectedResources));
     formData.append("build_strategy", buildStrategy);
+    if (requestedDiskGb.trim()) {
+      formData.append(
+        "requested_disk_mb",
+        String(Math.round(Number(requestedDiskGb) * 1024)),
+      );
+    }
 
     setSaving(true);
     try {
@@ -267,6 +274,34 @@ export default function CreateAnalysisPage() {
               resize: "vertical",
             }}
           />
+        </div>
+
+        <div style={{ marginBottom: "var(--spacing-md)" }}>
+          <label
+            htmlFor="analysis-requested-disk"
+            style={{ display: "block", fontWeight: 600, marginBottom: "var(--spacing-xs)", fontSize: "0.9rem" }}
+          >
+            Requested scratch disk (GB)
+          </label>
+          <input
+            id="analysis-requested-disk"
+            type="number"
+            min="1"
+            step="1"
+            value={requestedDiskGb}
+            onChange={(e) => setRequestedDiskGb(e.target.value)}
+            placeholder="Platform default"
+            style={{
+              width: "100%",
+              padding: "var(--spacing-sm) var(--spacing-md)",
+              border: "1px solid var(--color-border)",
+              borderRadius: "var(--radius-md)",
+              fontSize: "0.9rem",
+            }}
+          />
+          <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
+            Moderators may adjust this at approval. Build images must fit the platform build limit.
+          </div>
         </div>
 
         <div style={{ marginBottom: "var(--spacing-md)" }}>

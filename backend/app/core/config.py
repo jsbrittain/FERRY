@@ -59,6 +59,15 @@ class Settings(BaseSettings):
     # New work is not started below this free-space floor. The health endpoint
     # reports a degraded state and the worker leaves queued work pending.
     min_free_disk_gb: int = 5
+    # Per-execution scratch. The host provisioner creates a quota-limited XFS
+    # directory; the worker only mounts it.
+    execution_scratch_enabled: bool = True
+    scratch_dir: str = "/var/lib/ferry/scratch"
+    scratch_socket: str = "/run/ferry/storage.sock"
+    execution_disk_limit_mb: int = 2048
+    max_execution_disk_mb: int = 6144
+    max_build_image_mb: int = 10240
+    scratch_orphan_grace_hours: int = 24
     # Working output directories are removed this many days after release or
     # rejection. Release packages are retained separately.
     gc_output_retention_days: int = 30

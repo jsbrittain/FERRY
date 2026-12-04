@@ -33,6 +33,12 @@ Approval is the decision to distribute the results; there is no separate release
 - The Release Package is the sole delivery mechanism for research results.
 - Released output sets should be archived externally for compliance (see [Backup & Recovery](../administrator-guide/backup-and-recovery.md)).
 
+## Runtime scratch and quotas
+
+Executions run on a host-provisioned XFS scratch filesystem with a per-job project quota. The default quota is set by the platform; researchers may request more, and moderators approve or adjust it at bundle approval. The worker refuses to start work when scratch headroom is insufficient.
+
+`ferry gc` reports/removes expired execution images and output working directories; use `make prune GC_ARGS=--dry-run` before a real prune.
+
 ## Custom Build
 
 The **Custom Build** strategy allows a researcher to provide a custom `Dockerfile` that extends the institutional execution environment. This is useful when an analysis has specific system-level dependencies not covered by the curated environment.

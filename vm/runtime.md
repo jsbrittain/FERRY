@@ -31,6 +31,7 @@ Image builds and the optional AI model are the heavy consumers.
 /opt/ferry              # application repository
 /var/lib/ferry/data     # institutional data mount point (NFS, cloud storage)
 /var/lib/ferry/outputs  # job output storage
+/var/lib/ferry/scratch  # quota-enabled XFS execution scratch
 /var/log/ferry          # audit and application logs
 ```
 
@@ -47,11 +48,13 @@ Only these must be installed on the host:
 - Git
 - curl
 - Sysbox container runtime
+- XFS utilities (`xfsprogs`) and Python 3
+- a quota-enabled XFS scratch filesystem
 
-The platform installer provides Sysbox, but it remains a host-level dependency:
-it is required by the workflow (Nextflow) execution class for nested containers.
-
-Everything else runs in containers. The host never runs Python, Node.js, or PostgreSQL directly.
+The platform installer provides Sysbox and the scratch provisioner, but both
+remain host-level dependencies. The scratch provisioner is a small root-owned
+service that manages per-job XFS project quotas; the worker only mounts its
+socket and scratch directory. Everything else runs in containers.
 
 ## Three Environments
 
