@@ -33,9 +33,17 @@ const FIXTURE_DIR = path.resolve(
   __dirname,
   "../../../backend/tests/fixtures/nextflow-mini",
 );
+const AMD64_FIXTURE_DIR = path.resolve(
+  __dirname,
+  "../../../backend/tests/fixtures/nextflow-amd64",
+);
 
 function fixture(name: string): string {
   return fs.readFileSync(path.join(FIXTURE_DIR, name), "utf-8");
+}
+
+function amd64Fixture(name: string): string {
+  return fs.readFileSync(path.join(AMD64_FIXTURE_DIR, name), "utf-8");
 }
 
 test("Nextflow workflow execution acceptance", async ({ page }) => {
@@ -106,6 +114,46 @@ test("Nextflow workflow execution acceptance", async ({ page }) => {
   );
   expect(files).toContain("alpha.txt");
   expect(files).toContain("beta.txt");
+});
+
+test("Nextflow runs an amd64-only task inside Sysbox", async () => {
+  test.setTimeout(900_000);
+  const TS = Date.now();
+  const bundleName = `Nextflow amd64 ${TS}`;
+
+  const project = await provisionExecutionTestProject(TS);
+  const { bundleId } = await createExecutionBundle(
+    project.id,
+    bundleName,
+    "nextflow-25.10",
+    "main.nf",
+    "nextflow",
+  );
+
+  await uploadBundleZip(project.id, bundleId, [
+    { name: "main.nf", content: amd64Fixture("main.nf") },
+    { name: "nextflow.config", content: amd64Fixture("nextflow.config") },
+    { name: "ferry.yml", content: amd64Fixture("ferry.yml") },
+    { name: "params/ferry.yml", content: amd64Fixture("params/ferry.yml") },
+  ]);
+
+  await submitBundleAsResearcher(project.id, bundleId);
+  const api = await researcherContext();
+  try {
+    await pollBuild(project.id, bundleId, api);
+  } finally {
+    await api.dispose();
+  }
+
+  await approveBundle(bundleId, project.moderatorEmail);
+  await ensureExecutionCompleted(project.id, bundleId);
+
+  const files = await outputFileNames(
+    project.id,
+    bundleId,
+    project.moderatorEmail,
+  );
+  expect(files).toContain("arch.txt");
 });
 
 test("Nextflow rejects a task memory request above the job budget", async () => {

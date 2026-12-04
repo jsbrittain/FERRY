@@ -141,6 +141,94 @@ def test_execute_request_successful(
 
 
 @patch("worker.main.DockerExecutor")
+def test_execute_request_passes_emulated_platform_to_workflow(
+    mock_docker_cls,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    analysis_dir,
+    monkeypatch,
+):
+    """A workflow image with a foreign-architecture task enables the helper."""
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
+    monkeypatch.setattr("worker.main.settings.execution_emulation_enabled", True)
+    execution_environment.runtime = "nextflow-25.10"
+    execution_image.platforms = {"repo/tool:1": "linux/amd64"}
+    execution_image.emulated_platforms = ["linux/amd64"]
+    db_session.commit()
+
+    bundle = _make_bundle(
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
+        source_path=analysis_dir.name,
+    )
+    request = _make_execution_request(db_session, project, bundle, worker_test_user)
+
+    mock_instance = MagicMock()
+    mock_instance.run.return_value = MagicMock(exit_code=0, stdout="", stderr="")
+    mock_docker_cls.return_value = mock_instance
+
+    execute_request(db_session, request)
+    db_session.refresh(request)
+
+    assert request.status == ExecutionRequestStatus.COMPLETED
+    kwargs = mock_instance.run.call_args.kwargs
+    assert kwargs["workflow"] is True
+    assert kwargs["emulation_platform"] == "linux/amd64"
+    started = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == request.id,
+            AuditEvent.event_type == AuditEventType.EXECUTION_STARTED,
+        )
+        .one()
+    )
+    assert started.event_metadata["emulation_platform"] == "linux/amd64"
+
+
+@patch("worker.main.DockerExecutor")
+def test_execute_request_rejects_emulated_image_when_host_opts_out(
+    mock_docker_cls,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    analysis_dir,
+    monkeypatch,
+):
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
+    monkeypatch.setattr("worker.main.settings.execution_emulation_enabled", False)
+    execution_environment.runtime = "nextflow-25.10"
+    execution_image.emulated_platforms = ["linux/amd64"]
+    db_session.commit()
+
+    bundle = _make_bundle(
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
+        source_path=analysis_dir.name,
+    )
+    request = _make_execution_request(db_session, project, bundle, worker_test_user)
+
+    execute_request(db_session, request)
+    db_session.refresh(request)
+
+    assert request.status == ExecutionRequestStatus.FAILED
+    assert "emulation is disabled" in request.log
+    mock_docker_cls.assert_not_called()
+
+
+@patch("worker.main.DockerExecutor")
 def test_execute_request_cancelled(
     mock_docker_cls,
     db_session,

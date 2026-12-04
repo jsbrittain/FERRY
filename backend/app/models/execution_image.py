@@ -2,9 +2,17 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON
 
 from app.db.base import Base
 
@@ -28,6 +36,13 @@ class ExecutionImage(Base):
     size_bytes: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    # Resolved platform per declared task image, and the registry digests that
+    # were resolved at build time. These are provenance, not configuration.
+    platforms: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    image_digests: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # Foreign-architecture platforms present in this execution image. Recorded
+    # so execution can enable the Sysbox binfmt helper and audit the fact.
+    emulated_platforms: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

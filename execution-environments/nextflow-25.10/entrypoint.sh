@@ -29,4 +29,31 @@ if [ -f /opt/ferry/images.tar.gz ]; then
     docker load -i /opt/ferry/images.tar.gz
 fi
 
+# Foreign-architecture tasks need a binfmt handler inside this Sysbox
+# container. Sysbox namespaces binfmt_misc, so host registrations are not
+# visible here. A privileged nested container can mount and register the
+# handler; the host QEMU files were bind-mounted by the executor.
+if [ -n "${FERRY_EMULATION_PLATFORM:-}" ]; then
+    echo "ferry: registering ${FERRY_EMULATION_PLATFORM} emulation" >&2
+    if ! docker image inspect ferry/qemu-helper:local >/dev/null 2>&1; then
+        echo "ferry: QEMU helper image is missing from the execution image" >&2
+        exit 1
+    fi
+    docker run --rm --privileged --network none \
+        -e FERRY_QEMU_HANDLER="${FERRY_QEMU_HANDLER:-qemu-x86_64}" \
+        -v /opt/ferry/emulation/qemu-x86_64-static:/usr/bin/qemu-x86_64-static:ro \
+        -v /opt/ferry/emulation/qemu-binfmt:/usr/libexec/qemu-binfmt:ro \
+        -v /opt/ferry/emulation/qemu.conf:/qemu.conf:ro \
+        ferry/qemu-helper:local sh -c '
+            set -e
+            mkdir -p /proc/sys/fs/binfmt_misc
+            mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+            cat /qemu.conf > /proc/sys/fs/binfmt_misc/register
+            test -e "/proc/sys/fs/binfmt_misc/${FERRY_QEMU_HANDLER}"
+        ' || {
+            echo "ferry: failed to register ${FERRY_EMULATION_PLATFORM} binfmt handler" >&2
+            exit 1
+        }
+fi
+
 exec "$@"

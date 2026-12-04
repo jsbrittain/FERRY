@@ -26,6 +26,14 @@ from docker.errors import DockerException, ImageNotFound
 from docker.types import LogConfig
 
 from app.builders.base import BuildResult, EnvironmentBuilder
+from app.core.config import settings
+from app.execution.platform_policy import (
+    allowed_platforms,
+    candidate_platforms,
+    emulated_platform,
+    native_platform,
+    normalize_platform,
+)
 from app.execution.util import truncation_note
 from app.services.nextflow_bundle import (
     ManifestError,
@@ -44,19 +52,42 @@ BUILD_LOG_CONFIG = LogConfig(
 
 # Images are pulled inside the build container, which needs egress. Execution
 # never does; that asymmetry is the point.
+#
+# Resolution happens before this script starts, but the script verifies the
+# architecture Docker actually produced. `docker pull --platform` is not a
+# guarantee: a registry with a single manifest can return that manifest for any
+# requested platform, so the post-pull inspection is the source of truth.
 BUILD_SCRIPT = """set -e
 mkdir -p /opt/ferry
-for img in __IMAGES__; do
-    echo "== pull $img"
-    docker pull "$img"
-done
-echo "== resolved images"
-for img in __IMAGES__; do
-    printf '%s\\n' "$img"
-    docker image inspect "$img" --format '{{.Id}} {{index .RepoDigests 0}}' || true
-done
+while IFS='|' read -r img platform allowed; do
+    [ -z "$img" ] && continue
+    echo "== pull $img ($platform)"
+    docker pull --platform "$platform" "$img"
+    resolved=$(docker image inspect "$img" --format '{{.Os}}/{{.Architecture}}')
+    case " $allowed " in
+        *" $resolved "*) ;;
+        *)
+            echo "FERRY_PLATFORM_UNSUPPORTED|$img|$resolved|$allowed"
+            exit 1
+            ;;
+    esac
+    digest=$(docker image inspect "$img" --format '{{index .RepoDigests 0}}')
+    echo "FERRY_IMAGE_PLATFORM|$img|$resolved"
+    echo "FERRY_IMAGE_DIGEST|$img|$digest"
+done <<'FERRY_IMAGE_SPECS'
+__SPECS__
+FERRY_IMAGE_SPECS
+if [ "__HELPER__" = "1" ]; then
+    echo "== pulling native QEMU helper image"
+    docker pull __HELPER_IMAGE__
+    docker tag __HELPER_IMAGE__ __HELPER_TAG__
+fi
 echo "== saving task image tarball"
-docker save __IMAGES__ | gzip -1 > /opt/ferry/images.tar.gz
+if [ "__HELPER__" = "1" ]; then
+    docker save __IMAGES__ __HELPER_TAG__ | gzip -1 > /opt/ferry/images.tar.gz
+else
+    docker save __IMAGES__ | gzip -1 > /opt/ferry/images.tar.gz
+fi
 echo "== stopping inner daemon for a consistent commit"
 pkill -TERM dockerd || true
 i=0
@@ -71,6 +102,9 @@ rm -rf /var/lib/docker/* || true
 echo __MARKER__
 sleep 900
 """
+
+HELPER_IMAGE = "busybox:1.36"
+HELPER_TAG = "ferry/qemu-helper:local"
 
 
 def _split_ref(ref: str) -> tuple[str, str]:
@@ -107,7 +141,14 @@ class NextflowBuilder(EnvironmentBuilder):
         manifest = read_manifest(bundle_path)
         # Increment the pack version when the image layout changes so cached
         # execution images are not reused with a stale runtime layout.
-        payload = {"images": sorted(manifest.images), "pack_version": 3}
+        payload = {
+            "images": sorted(manifest.images),
+            "platform": manifest.platform,
+            "native": native_platform(),
+            "emulation_enabled": settings.execution_emulation_enabled,
+            "emulated_platform": emulated_platform(),
+            "pack_version": 4,
+        }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
         ).hexdigest()
@@ -168,10 +209,41 @@ class NextflowBuilder(EnvironmentBuilder):
                 ),
             )
 
+        native = self._host_platform(client)
+        specs, error = self._resolve_image_platforms(
+            client, manifest.images, manifest.platform, native
+        )
+        if error is not None:
+            log_lines.append(f"[build] platform resolution failed: {error}")
+            return self._failed(log_lines, started)
+
+        helper_needed = (
+            any(
+                selected != native or platforms is None
+                for _, selected, _, platforms in specs
+            )
+            and settings.execution_emulation_enabled
+        )
+        spec_text = "\n".join(
+            f"{ref}|{selected}|{' '.join(allowed)}"
+            for ref, selected, allowed, _ in specs
+        )
+        log_lines.append(
+            "[build] resolved platforms: "
+            + ", ".join(f"{ref}={selected}" for ref, selected, _, _ in specs)
+        )
+
         try:
-            script = BUILD_SCRIPT.replace(
-                "__IMAGES__", " ".join(shlex.quote(ref) for ref in manifest.images)
-            ).replace("__MARKER__", READY_MARKER)
+            script = (
+                BUILD_SCRIPT.replace(
+                    "__IMAGES__", " ".join(shlex.quote(ref) for ref in manifest.images)
+                )
+                .replace("__SPECS__", spec_text)
+                .replace("__HELPER__", "1" if helper_needed else "0")
+                .replace("__HELPER_IMAGE__", HELPER_IMAGE)
+                .replace("__HELPER_TAG__", HELPER_TAG)
+                .replace("__MARKER__", READY_MARKER)
+            )
 
             log_lines.append(
                 f"[build] loading {len(manifest.images)} declared image(s) into the "
@@ -199,6 +271,21 @@ class NextflowBuilder(EnvironmentBuilder):
                 return self._failed(log_lines, started)
 
             log_lines.append(self._container_logs(container))
+            platforms, digests, error = self._parse_build_metadata(
+                log_lines[-1], manifest.images, native
+            )
+            if error is not None:
+                log_lines.append(f"[build] platform verification failed: {error}")
+                return self._failed(log_lines, started)
+            emulated = sorted(
+                {platform for platform in platforms.values() if platform != native}
+            )
+            if emulated and not helper_needed:
+                log_lines.append(
+                    "[build] platform verification failed: emulated images were "
+                    "produced without the QEMU helper image"
+                )
+                return self._failed(log_lines, started)
 
             repository, _, tag = image_tag.rpartition(":")
             log_lines.append(f"[build] committing {image_tag}")
@@ -229,9 +316,124 @@ class NextflowBuilder(EnvironmentBuilder):
             build_log="\n".join(line for line in log_lines if line),
             duration_seconds=duration,
             image_size_bytes=size_bytes,
+            platforms=platforms,
+            image_digests=digests,
+            emulated_platforms=emulated,
         )
 
     # ----------------------------------------------------------------- helpers
+
+    @staticmethod
+    def _host_platform(client) -> str:
+        info = client.info() or {}
+        return native_platform(
+            architecture=info.get("Architecture"),
+            os_type=info.get("OSType"),
+        )
+
+    @staticmethod
+    def _registry_platforms(client, ref: str) -> list[str] | None:
+        """Platforms advertised by an image manifest, or None for a single manifest.
+
+        ``Platforms`` is absent for a registry image that is a single manifest
+        rather than an index. Docker can still pull that image for any requested
+        platform, so the build script's post-pull inspection is authoritative.
+        """
+        data = client.images.get_registry_data(ref)
+        raw = (getattr(data, "attrs", None) or {}).get("Platforms") or []
+        platforms = []
+        for entry in raw:
+            os_name = entry.get("os")
+            architecture = entry.get("architecture")
+            if not os_name or not architecture or architecture == "unknown":
+                continue
+            platform = normalize_platform(f"{os_name}/{architecture}")
+            if platform not in platforms:
+                platforms.append(platform)
+        return platforms or None
+
+    def _resolve_image_platforms(
+        self,
+        client,
+        images: list[str],
+        requested: str,
+        native: str,
+    ) -> tuple[list[tuple[str, str, list[str], list[str] | None]], str | None]:
+        native = normalize_platform(native)
+        requested = requested.strip().lower()
+        allowed = allowed_platforms(native)
+        specs: list[tuple[str, str, list[str], list[str] | None]] = []
+
+        for ref in images:
+            try:
+                platforms = self._registry_platforms(client, ref)
+            except DockerException as e:
+                return [], f"could not inspect image {ref!r}: {e}"
+
+            candidates = candidate_platforms(native, requested)
+            if platforms is not None:
+                selected = next(
+                    (candidate for candidate in candidates if candidate in platforms),
+                    None,
+                )
+                if selected is None:
+                    available = ", ".join(platforms)
+                    return (
+                        [],
+                        f"image {ref!r} has no platform in the allowed set "
+                        f"({', '.join(allowed)}). Available platforms: {available}.",
+                    )
+            else:
+                # Single-manifest images are opaque until pulled; use the first
+                # preference and verify the actual architecture afterwards.
+                selected = candidates[0]
+
+            if selected not in allowed:
+                return (
+                    [],
+                    f"image {ref!r} resolves to {selected}, which is not available "
+                    f"under this host's platform policy ({', '.join(allowed)}).",
+                )
+
+            image_allowed = allowed if requested == "auto" else [selected]
+            specs.append((ref, selected, image_allowed, platforms))
+
+        return specs, None
+
+    @staticmethod
+    def _parse_build_metadata(
+        log: str, images: list[str], native: str
+    ) -> tuple[dict[str, str], dict[str, str], str | None]:
+        platforms: dict[str, str] = {}
+        digests: dict[str, str] = {}
+        for line in log.splitlines():
+            if line.startswith("FERRY_IMAGE_PLATFORM|"):
+                _, ref, platform = line.split("|", 2)
+                platforms[ref] = normalize_platform(platform)
+            elif line.startswith("FERRY_IMAGE_DIGEST|"):
+                _, ref, digest = line.split("|", 2)
+                digests[ref] = digest
+
+        missing = [ref for ref in images if ref not in platforms]
+        if missing:
+            return (
+                platforms,
+                digests,
+                "missing resolved platform for: " + ", ".join(missing),
+            )
+
+        unsupported = [
+            f"{ref}={platform}"
+            for ref, platform in platforms.items()
+            if platform not in allowed_platforms(native)
+        ]
+        if unsupported:
+            return (
+                platforms,
+                digests,
+                "image platform outside host policy: " + ", ".join(unsupported),
+            )
+        return platforms, digests, None
 
     def _check_declared_against_pipeline(
         self, bundle_path: Path, images: list[str]

@@ -11,6 +11,12 @@ gives it a user namespace and a virtualised `/proc` and `/sys`. Without Sysbox a
 nested daemon cannot start. Sysbox is installed by guest provisioning; see
 `scripts/bootstrap.sh` and `scripts/healthcheck.sh`.
 
+Foreign-architecture task images (for example `linux/amd64` on an arm64 guest)
+require QEMU user-mode support and Linux 6.7 or later. Sysbox namespaces
+`binfmt_misc`, so the entrypoint registers the handler inside a privileged
+nested helper before starting Nextflow. The host can disable this policy with
+`EXECUTION_EMULATION_ENABLED=false`.
+
 ## Filesystem
 
 | Path | Purpose | Permissions |
@@ -39,7 +45,7 @@ inherit that. The inner daemon is started with `--iptables=false`.
 | Memory | The job's cgroup; every nested container is charged to it. Hard limit: swap is disabled. |
 | CPU | The job's cgroup, shared among nested processes |
 | PIDs | The job's cgroup; nextflow needs a higher floor than other classes |
-| Disk | **Not** capped; see the disk-usage issue |
+| Disk | `/work`, `/output` and `/var/lib/docker` are quota-backed; writes elsewhere in the writable rootfs remain a documented boundary |
 
 Nextflow reads its available memory from the job's cgroup, so the budget is
 already visible to the scheduler: a task requesting more than the job allows is

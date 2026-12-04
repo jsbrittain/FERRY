@@ -23,6 +23,11 @@ _IMAGE_REF = re.compile(
     r"(@sha256:[a-f0-9]{64})?$"  # optional digest
 )
 
+# Platform names are pass-through values for Docker (linux/amd64,
+# linux/arm64, ...). They are validated here rather than in the builder so a
+# malformed manifest is rejected at upload time.
+_PLATFORM = re.compile(r"^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_]+)?$")
+
 
 class ManifestError(ValueError):
     """Raised when ferry.yml is missing, malformed, or declares something unsafe."""
@@ -33,6 +38,10 @@ class NextflowManifest:
     images: list[str] = field(default_factory=list)
     source_repo: str | None = None
     source_commit: str | None = None
+    # "auto" resolves each image independently: native when available,
+    # otherwise the host's configured emulated platform. "native" and explicit
+    # platform values are advanced overrides. Normal bundles omit this.
+    platform: str = "auto"
 
     @property
     def image_tags(self) -> list[str]:
@@ -74,7 +83,24 @@ def parse_manifest(text: str, *, origin: str = MANIFEST_FILENAME) -> NextflowMan
     if commit is not None and not isinstance(commit, str):
         raise ManifestError(f"{origin}: 'source.commit' must be a string")
 
-    return NextflowManifest(images=images, source_repo=repo, source_commit=commit)
+    raw_platform = data.get("platform", "auto")
+    if raw_platform is None:
+        raw_platform = "auto"
+    if not isinstance(raw_platform, str):
+        raise ManifestError(f"{origin}: 'platform' must be a string")
+    platform = raw_platform.strip().lower()
+    if platform not in {"auto", "native"} and not _PLATFORM.match(platform):
+        raise ManifestError(
+            f"{origin}: invalid platform {raw_platform!r}; use 'auto', 'native', "
+            "or an OS/architecture such as 'linux/amd64'"
+        )
+
+    return NextflowManifest(
+        images=images,
+        source_repo=repo,
+        source_commit=commit,
+        platform=platform,
+    )
 
 
 def read_manifest(bundle_path: Path) -> NextflowManifest:

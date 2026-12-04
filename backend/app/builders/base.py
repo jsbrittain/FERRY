@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -10,6 +10,12 @@ class BuildResult:
     build_log: str = ""
     duration_seconds: float = 0.0
     image_size_bytes: int = 0
+    # Resolved platform and digest per declared image. Empty for builders that
+    # do not resolve a multi-image set.
+    platforms: dict[str, str] = field(default_factory=dict)
+    image_digests: dict[str, str] = field(default_factory=dict)
+    # Subset of platforms that differ from the build host's native platform.
+    emulated_platforms: list[str] = field(default_factory=list)
 
 
 class EnvironmentBuilder(ABC):

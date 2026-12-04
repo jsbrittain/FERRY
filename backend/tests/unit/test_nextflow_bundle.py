@@ -78,6 +78,18 @@ class TestParseManifest:
         with pytest.raises(ManifestError, match="not valid YAML"):
             parse_manifest("images: [unclosed\n")
 
+    def test_platform_defaults_to_auto(self):
+        manifest = parse_manifest(MANIFEST)
+        assert manifest.platform == "auto"
+
+    def test_platform_is_optional_and_normalized(self):
+        manifest = parse_manifest(MANIFEST + "platform: Linux/AMD64\n")
+        assert manifest.platform == "linux/amd64"
+
+    def test_rejects_invalid_platform(self):
+        with pytest.raises(ManifestError, match="invalid platform"):
+            parse_manifest(MANIFEST + "platform: amd64\n")
+
     def test_read_missing_manifest(self, tmp_path: Path):
         with pytest.raises(ManifestError, match="missing ferry.yml"):
             read_manifest(tmp_path)
@@ -297,9 +309,24 @@ class TestBuildLogCapture:
 
 class TestBuildContainerConfiguration:
     def test_build_container_has_log_rotation(self, tmp_path: Path, monkeypatch):
+        from app.execution.platform_policy import native_platform
+
+        native = native_platform()
+
+        class FakeRegistryData:
+            attrs = {
+                "Platforms": [
+                    {"os": "linux", "architecture": "amd64"},
+                    {"os": "linux", "architecture": "arm64"},
+                ]
+            }
+
         class FakeImages:
             def get(self, name):
                 return object()
+
+            def get_registry_data(self, name):
+                return FakeRegistryData()
 
         class FakeApi:
             def __init__(self):
@@ -319,7 +346,13 @@ class TestBuildContainerConfiguration:
                 pass
 
             def logs(self, stream=False):
-                payload = b"== pull image\nFERRY_COMMIT_READY\n"
+                payload = (
+                    "== pull image\n"
+                    f"FERRY_IMAGE_PLATFORM|articnetworkorg/bdbv-genepi:1.0.10|{native}\n"
+                    "FERRY_IMAGE_DIGEST|articnetworkorg/bdbv-genepi:1.0.10|"
+                    "sha256:" + "d" * 64 + "\n"
+                    "FERRY_COMMIT_READY\n"
+                ).encode()
                 return iter([payload]) if stream else payload
 
             def remove(self, force=False):
@@ -341,7 +374,11 @@ class TestBuildContainerConfiguration:
                 self.containers = FakeContainers()
 
             def info(self):
-                return {"Runtimes": {"runc": {}, "sysbox-runc": {}}}
+                return {
+                    "Architecture": native.split("/")[1],
+                    "OSType": "linux",
+                    "Runtimes": {"runc": {}, "sysbox-runc": {}},
+                }
 
         client = FakeClient()
         monkeypatch.setattr(
@@ -358,8 +395,148 @@ class TestBuildContainerConfiguration:
         )
 
         assert result.success is True
+        assert result.platforms["articnetworkorg/bdbv-genepi:1.0.10"] == native
+        assert result.emulated_platforms == []
         log_config = client.containers.kwargs["log_config"]
         assert log_config.type == "json-file"
         assert log_config.config["max-size"] == "10m"
         assert log_config.config["max-file"] == "3"
         assert client.containers.container.removed is True
+
+
+class TestPlatformResolution:
+    @staticmethod
+    def _client(platforms):
+        class Data:
+            attrs = {
+                "Platforms": [
+                    {"os": "linux", "architecture": architecture}
+                    for architecture in platforms
+                ]
+            }
+
+        class Images:
+            def get_registry_data(self, ref):
+                return Data()
+
+        class Client:
+            images = Images()
+
+            def info(self):
+                return {"Architecture": "arm64", "OSType": "linux"}
+
+        return Client()
+
+    def test_auto_chooses_native_when_available(self):
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64", "arm64"]),
+            ["repo/tool:1"],
+            "auto",
+            "linux/arm64",
+        )
+        assert error is None
+        assert specs[0][1] == "linux/arm64"
+
+    def test_auto_falls_back_to_emulated_image(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "execution_emulation_enabled", True)
+        monkeypatch.setattr(settings, "execution_emulation_platform", "linux/amd64")
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64"]),
+            ["repo/tool:1"],
+            "auto",
+            "linux/arm64",
+        )
+        assert error is None
+        assert specs[0][1] == "linux/amd64"
+
+    def test_auto_fails_when_emulation_is_disabled(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "execution_emulation_enabled", False)
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64"]),
+            ["repo/tool:1"],
+            "auto",
+            "linux/arm64",
+        )
+        assert specs == []
+        assert "no platform in the allowed set" in error
+        assert "repo/tool:1" in error
+
+    def test_native_request_fails_for_foreign_only_image(self):
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64"]),
+            ["repo/tool:1"],
+            "native",
+            "linux/arm64",
+        )
+        assert specs == []
+        assert "no platform in the allowed set" in error
+
+    def test_explicit_emulated_platform_requires_host_permission(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "execution_emulation_enabled", False)
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64"]),
+            ["repo/tool:1"],
+            "linux/amd64",
+            "linux/arm64",
+        )
+        assert specs == []
+        assert "not available under this host's platform policy" in error
+
+    def test_single_manifest_is_resolved_after_pull(self):
+        class Data:
+            attrs = {"Platforms": None}
+
+        class Images:
+            def get_registry_data(self, ref):
+                return Data()
+
+        class Client:
+            images = Images()
+
+            def info(self):
+                return {"Architecture": "arm64", "OSType": "linux"}
+
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            Client(), ["repo/single:1"], "auto", "linux/arm64"
+        )
+        assert error is None
+        assert specs[0][1] == "linux/arm64"
+        assert specs[0][3] is None
+
+    def test_parse_metadata_records_emulation(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "execution_emulation_enabled", True)
+        monkeypatch.setattr(settings, "execution_emulation_platform", "linux/amd64")
+        log = (
+            "FERRY_IMAGE_PLATFORM|repo/tool:1|linux/amd64\n"
+            "FERRY_IMAGE_DIGEST|repo/tool:1|sha256:" + "e" * 64 + "\n"
+        )
+        platforms, digests, error = NextflowBuilder._parse_build_metadata(
+            log, ["repo/tool:1"], "linux/arm64"
+        )
+        assert error is None
+        assert platforms == {"repo/tool:1": "linux/amd64"}
+        assert digests["repo/tool:1"].startswith("sha256:")
+        assert platforms["repo/tool:1"] != "linux/arm64"
+
+    def test_parse_metadata_requires_every_image(self):
+        platforms, _, error = NextflowBuilder._parse_build_metadata(
+            "FERRY_IMAGE_PLATFORM|repo/a:1|linux/arm64\n",
+            ["repo/a:1", "repo/b:1"],
+            "linux/arm64",
+        )
+        assert "repo/b:1" in error
+        assert "repo/a:1" in platforms

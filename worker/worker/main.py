@@ -751,6 +751,9 @@ def process_build(db: Session, build: BuildRequest) -> None:
             builder_type=build.builder_type,
             build_log=result.build_log,
             size_bytes=result.image_size_bytes,
+            platforms=result.platforms,
+            image_digests=result.image_digests,
+            emulated_platforms=result.emulated_platforms,
         )
         db.add(cached)
         db.flush()
@@ -759,6 +762,9 @@ def process_build(db: Session, build: BuildRequest) -> None:
         cached.builder_type = build.builder_type
         cached.build_log = result.build_log
         cached.size_bytes = result.image_size_bytes
+        cached.platforms = result.platforms
+        cached.image_digests = result.image_digests
+        cached.emulated_platforms = result.emulated_platforms
 
     ref = result.image_reference
     build.log = (
@@ -943,6 +949,33 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     data_mounts = resolve_mounts(bundle, db)
     timeout = request.timeout_seconds
 
+    profile = profile_for(env.runtime)
+    image_record = bundle.execution_image
+    emulated_platforms = list(getattr(image_record, "emulated_platforms", []) or [])
+    emulation_platform = None
+    if profile.workflow and emulated_platforms:
+        if not settings.execution_emulation_enabled:
+            request.log = (
+                f"[{_timestamp()}] EXECUTION FAILED: this bundle was built with "
+                f"emulated image platform(s) {', '.join(emulated_platforms)}, but "
+                "execution emulation is disabled on this host."
+            )
+            db.commit()
+            _emit_execution_event(
+                db,
+                AuditEventType.EXECUTION_FAILED,
+                request,
+                {"failure_reason": "emulation disabled for emulated image"},
+            )
+            transition_to(
+                db,
+                request,
+                ExecutionRequestStatus.FAILED,
+                "emulation disabled for emulated image",
+            )
+            return
+        emulation_platform = emulated_platforms[0]
+
     exec_start = _timestamp()
     preamble = (
         f"[{exec_start}] EXECUTION STARTED\n"
@@ -950,12 +983,22 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         f"entrypoint={entrypoint}\n"
         f"[exec] command={' '.join(command)}\n"
         f"[exec] image={image}\n"
+        f"[exec] platforms={getattr(image_record, 'platforms', {}) or {}}\n"
+        f"[exec] emulation={emulation_platform or 'none'}\n"
         f"[exec] timeout={timeout}s"
     )
     request.log = preamble
     db.commit()
 
-    _emit_execution_event(db, AuditEventType.EXECUTION_STARTED, request)
+    _emit_execution_event(
+        db,
+        AuditEventType.EXECUTION_STARTED,
+        request,
+        {
+            "platforms": getattr(image_record, "platforms", {}) or {},
+            "emulation_platform": emulation_platform,
+        },
+    )
     transition_to(db, request, ExecutionRequestStatus.RUNNING)
 
     mount_remap = {}
@@ -965,7 +1008,6 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         mount_remap[settings.resource_manifest_dir] = (
             settings.host_resource_manifest_dir
         )
-    profile = profile_for(env.runtime)
     executor = DockerExecutor(mount_remap=mount_remap)
 
     scratch_path = None
@@ -1012,6 +1054,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             cancel_check=cancel_check,
             scratch_dir=scratch_path,
             workflow=profile.workflow,
+            emulation_platform=emulation_platform,
         )
     except TimeoutError:
         exec_end = _timestamp()

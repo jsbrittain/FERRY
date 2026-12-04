@@ -68,6 +68,15 @@ class Settings(BaseSettings):
     max_execution_disk_mb: int = 6144
     max_build_image_mb: int = 10240
     scratch_orphan_grace_hours: int = 24
+    # Foreign-architecture images are emulated by default. A host can opt out
+    # when it only wants native images; in that case a non-native image fails
+    # at build time with an actionable message. The target is the platform
+    # FERRY falls back to when an image has no host-native variant.
+    execution_emulation_enabled: bool = True
+    execution_emulation_platform: str = "linux/amd64"
+    execution_emulation_qemu_binary: str = "/usr/bin/qemu-x86_64-static"
+    execution_emulation_binfmt_dir: str = "/usr/libexec/qemu-binfmt"
+    execution_emulation_binfmt_config: str = "/usr/lib/binfmt.d/qemu-x86_64.conf"
     # Working output directories are removed this many days after release or
     # rejection. Release packages are retained separately.
     gc_output_retention_days: int = 30

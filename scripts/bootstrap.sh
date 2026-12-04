@@ -111,6 +111,35 @@ echo "Provisioning the workflow execution runtime..."
 run_sysbox_setup
 
 ###############################################################################
+# 5a. Provision foreign-architecture emulation
+#     Emulation is enabled by default because the supported artic-network
+#     pipelines include amd64-only images on arm64 guests. A host that only
+#     permits native images can set EXECUTION_EMULATION_ENABLED=false.
+###############################################################################
+run_emulation_setup() {
+    local enabled
+    enabled="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' .env 2>/dev/null | tail -1)"
+    if [ "${enabled:-true}" = "false" ]; then
+        echo "  Emulation disabled by host configuration; skipping QEMU setup."
+        return
+    fi
+    if [ "$(uname -s)" != "Linux" ]; then
+        echo "  [WARN] Emulation provisioning is host-Linux only; skipping on this platform." >&2
+        return
+    fi
+    if [ "$(id -u)" -eq 0 ]; then
+        "$SCRIPT_DIR/setup-emulation.sh"
+    elif sudo -n true 2>/dev/null; then
+        sudo -n "$SCRIPT_DIR/setup-emulation.sh"
+    else
+        echo "  [WARN] Emulation is enabled but sudo is not available non-interactively." >&2
+        echo "         Install with: sudo ./scripts/setup-emulation.sh" >&2
+    fi
+}
+echo "Provisioning foreign-architecture emulation..."
+run_emulation_setup
+
+###############################################################################
 # 5b. Provision the quota-enabled execution scratch filesystem
 #     The host provisioner creates per-job XFS project quotas; the worker only
 #     mounts the resulting directories and never needs host-root capabilities.

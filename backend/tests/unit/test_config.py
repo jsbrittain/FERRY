@@ -19,6 +19,8 @@ def test_settings_loads_with_minimal_env():
     assert s.postgres_db == "ferry"
     assert str(s.public_url) == "https://localhost"
     assert s.admin_email == "admin@ferry.local"
+    assert s.execution_emulation_enabled is True
+    assert s.execution_emulation_platform == "linux/amd64"
 
 
 def test_settings_database_url_property():

@@ -206,3 +206,28 @@ because the worker has the Docker socket. Per-job scratch directories are host
 `0777`; the deployment therefore assumes a single-tenant appliance host. The
 provisioner installs from `/usr/local/lib/ferry`, not from the mutable repository
 tree.
+
+### Foreign-architecture emulation
+
+Many research images are published only for `linux/amd64`, so FERRY enables
+foreign-architecture emulation by default. A host that only permits native
+images can set `EXECUTION_EMULATION_ENABLED=false`; in that case a bundle with a
+non-native image fails at build time with an actionable message.
+
+The execution path has two independent requirements:
+
+- the Docker host must have the QEMU user-mode runtime and binfmt assets
+  (`scripts/setup-emulation.sh`);
+- for the workflow class, Sysbox namespaces `binfmt_misc`, so a privileged
+  nested helper registers the handler inside the workflow container before
+  Nextflow starts. The helper is a trusted, preloaded image and has no network.
+
+The helper is privileged only inside the Sysbox user namespace; it does not
+receive the host Docker socket. The outer workflow container retains
+`cap_drop=ALL` and `no-new-privileges`. Emulation requires Linux kernel 6.7 or
+later for namespaced `binfmt_misc`; `setup-emulation.sh` fails fast on older
+kernels.
+
+The platform and digest of every resolved task image are recorded on the
+execution image, included in the `execution.started` audit event, and written to
+`execution_metadata.json` in released output packages.
