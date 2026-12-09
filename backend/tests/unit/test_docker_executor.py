@@ -562,10 +562,11 @@ class TestScratchExecution:
 
         kwargs = client.containers.create.call_args.kwargs
         volumes = kwargs["volumes"]
-        # Sysbox's inner daemon needs a writable cgroup path, so the workflow
-        # class does not use a read-only rootfs. Its writable state is still
-        # confined to the quota-backed mounts.
-        assert kwargs["read_only"] is False
+        # Both classes run read-only: the bundle is bind-mounted, so the
+        # workflow class's inner daemon no longer needs a writable rootfs. Its
+        # cgroup is writable because sysbox-mgr runs with --relaxed-read-only,
+        # which does not relax the container's own filesystem.
+        assert kwargs["read_only"] is True
         assert volumes[str(analysis.resolve())] == {
             "bind": "/analysis",
             "mode": "ro",

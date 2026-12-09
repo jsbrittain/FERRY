@@ -30,6 +30,18 @@ if docker info 2>/dev/null | grep -q "sysbox-runc"; then
     echo "  [WARN] Sysbox runtime ${INSTALLED_SYSBOX:-unknown} is registered; expected ${SYSBOX_VERSION}"
     echo "         Reinstall with: sudo ./scripts/setup-sysbox.sh"
   fi
+  # Workflow containers run with a read-only rootfs. Without this flag Sysbox
+  # refuses to let the inner Docker daemon create its cgroup, so every Nextflow
+  # execution fails at container start.
+  if ps -o args= -C sysbox-mgr 2>/dev/null | grep -q -- "--relaxed-read-only"; then
+    echo "  [PASS] sysbox-mgr --relaxed-read-only (read-only workflow rootfs)"
+  else
+    echo "  [FAIL] sysbox-mgr is missing --relaxed-read-only"
+    echo "         Workflow executions will fail: the inner daemon cannot create"
+    echo "         its cgroup on a read-only rootfs."
+    echo "         Fix with: sudo ./scripts/setup-sysbox.sh"
+    ERRORS=$((ERRORS + 1))
+  fi
 else
   echo "  [WARN] Sysbox runtime not registered — the Nextflow execution class cannot run"
   echo "         Install with: sudo ./scripts/setup-sysbox.sh"

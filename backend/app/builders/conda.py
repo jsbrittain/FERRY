@@ -9,7 +9,13 @@ import docker
 import requests
 from docker.errors import DockerException, ImageNotFound
 
-from app.builders.base import BuildResult, EnvironmentBuilder
+from app.builders.base import (
+    BUILD_HEADROOM_CHECK_SECONDS,
+    BuildHeadroomError,
+    BuildResult,
+    EnvironmentBuilder,
+    check_build_headroom,
+)
 
 logger = logging.getLogger("builders.conda")
 
@@ -95,11 +101,28 @@ class CondaBuilder(EnvironmentBuilder):
                     forcerm=True,
                     timeout=timeout,
                 )
+                last_headroom_check = 0.0
                 for chunk in log_gen:
                     if isinstance(chunk, dict):
                         msg = chunk.get("stream", "")
                         if msg:
                             build_log_lines.append(msg.strip())
+                    now = time.monotonic()
+                    if now - last_headroom_check >= BUILD_HEADROOM_CHECK_SECONDS:
+                        last_headroom_check = now
+                        try:
+                            check_build_headroom()
+                        except BuildHeadroomError as exc:
+                            try:
+                                log_gen.close()
+                            except Exception:  # pragma: no cover - best effort
+                                logger.warning("could not close build stream")
+                            build_log_lines.append(str(exc))
+                            return BuildResult(
+                                success=False,
+                                build_log="\n".join(build_log_lines),
+                                duration_seconds=time.time() - start,
+                            )
             except DockerException as e:
                 duration = time.time() - start
                 build_log = (

@@ -151,6 +151,12 @@ still produce plausible outputs while resolving one image incorrectly. On an
 amd64 host both images resolve natively and the emulation assertion inverts
 rather than being skipped.
 
+`nextflow-25.10.spec.ts` also proves the execution disk contract: a task that
+allocates 3 GiB against a 2 GiB job quota must fail with "No space left on
+device". It uses `fallocate` rather than `dd` because a multi-gigabyte buffered
+write is charged to the task's memory cgroup, so the task is OOM-killed before
+the disk quota is reached — the failure would prove the wrong bound.
+
 Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
 ### Feature e2e Tests

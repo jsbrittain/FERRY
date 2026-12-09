@@ -213,16 +213,30 @@ Analysis containers are configured with:
 * disabled networking
 * configurable memory, CPU and PID limits
 * `SecurityOpt=no-new-privileges:true`
-* a read-only root filesystem for the standard execution class
+* a read-only root filesystem for both execution classes
 * bind-mounted quota-backed `/work` and `/output` directories
 * tmpfs for `/tmp` and `/run`
 
-The workflow class keeps a writable rootfs because Sysbox's inner Docker daemon
-requires a writable cgroup path. Its `/work`, `/output` and `/var/lib/docker`
-are quota-backed; writes elsewhere in the container rootfs are not hard-quota'd
-and remain a documented disk-exhaustion boundary. Standard Docker builds also
-use host daemon storage and are bounded by post-build image-size checking, not a
-per-build quota.
+The workflow class runs its own Docker daemon inside Sysbox, and that daemon
+needs to create a cgroup. Sysbox refuses to do so on a read-only root filesystem
+unless `sysbox-mgr` runs with `--relaxed-read-only`, which re-enables writes to
+the kernel-owned paths Sysbox manages (cgroup, binfmt) without relaxing the
+container's own filesystem — a write to `/opt` inside the container still fails
+with `EROFS`. `scripts/setup-sysbox.sh` provisions the flag and
+`scripts/healthcheck.sh` reports when it is missing.
+
+With both classes read-only, a job's writable state is confined to the
+quota-backed mounts: `/work`, `/output`, and the workflow class's
+`/var/lib/docker`. Task containers spawned by the workflow class's inner daemon
+also keep their rootfs there, so they inherit the same quota.
+
+Standard Docker builds run on the host daemon, whose data root is not
+quota-backed. They are bounded by two checks: the finished image size against
+`max_build_image_mb`, and an in-flight headroom guard that aborts the build when
+free space reaches `min_free_disk_gb` — the same floor at which new work is
+refused. The guard exists because transient build storage is unconnected to the
+final image size: a measured 3 GiB intermediate `RUN` produced a 132 MiB image
+while moving ~1.9 GiB of guest disk.
 
 ### Scratch provisioning
 

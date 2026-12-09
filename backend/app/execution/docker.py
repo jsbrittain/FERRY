@@ -162,18 +162,23 @@ class DockerExecutor(Executor):
                     "bind": "/var/lib/docker",
                     "mode": "rw",
                 }
-        # NOTE: read_only=True is intentionally NOT set here.
+        # NOTE: read_only=True applies whenever the bundle is bind-mounted, and
+        # is deliberately skipped otherwise.
         #
         # Docker Engine rejects all put_archive() calls when ReadonlyRootfs
         # is enabled, regardless of target path or tmpfs status. The trusted
         # worker injects the analysis bundle via put_archive() before the
-        # container starts — this would fail with a read-only rootfs.
+        # container starts, so a container without a bind-mounted bundle must
+        # keep a writable rootfs. When job scratch is available the bundle is
+        # bind-mounted instead, and no injection is needed.
         #
-        # The remaining sandbox protections (cap_drop=["ALL"],
-        # no-new-privileges, non-root user, network isolation, resource
-        # limits) provide the required security for the current architecture.
-        # A future improvement could mount the bundle store as a host volume,
-        # enabling read_only=True without breaking bundle injection.
+        # The workflow class previously kept a writable rootfs because Sysbox's
+        # inner Docker daemon needs to create its cgroup. Sysbox refuses that on
+        # a read-only rootfs unless sysbox-mgr runs with --relaxed-read-only,
+        # which re-enables writes to the kernel-owned paths Sysbox manages while
+        # keeping the container's own filesystem read-only.
+        # scripts/setup-sysbox.sh provisions that flag; healthcheck.sh reports
+        # when it is missing.
         #
         # The workflow execution class overrides `user` and `runtime` (root
         # inside a user namespace, sysbox-runc) so its inner Docker daemon can
@@ -191,11 +196,11 @@ class DockerExecutor(Executor):
             volumes=volume_bindings,
             environment=environment,
             cap_drop=["ALL"],
-            # Always keep ephemeral paths in tmpfs. The standard class uses a
-            # read-only rootfs; Sysbox's inner daemon needs a writable cgroup
-            # path, so the workflow class keeps its rootfs writable.
+            # Always keep ephemeral paths in tmpfs. Both execution classes use a
+            # read-only rootfs; the workflow class relies on sysbox-mgr's
+            # --relaxed-read-only to keep its inner daemon's cgroup writable.
             tmpfs=tmpfs,
-            read_only=bind_rootfs and not workflow,
+            read_only=bind_rootfs,
             security_opt=["no-new-privileges:true"],
             mem_limit=settings.execution_mem_limit,
             # Keep the memory limit hard: without this, Docker can allow the

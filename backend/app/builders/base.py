@@ -2,6 +2,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.core.storage import disk_status
+
 
 @dataclass
 class BuildResult:
@@ -16,6 +18,33 @@ class BuildResult:
     image_digests: dict[str, str] = field(default_factory=dict)
     # Subset of platforms that differ from the build host's native platform.
     emulated_platforms: list[str] = field(default_factory=list)
+
+
+# How often a running build re-checks free space. A build can transiently
+# consume several times the size of the image it produces (measured: a 3 GiB
+# intermediate RUN with a 132 MiB final image moved ~1.9 GiB of guest disk), and
+# Docker's data root shares a filesystem with PostgreSQL.
+BUILD_HEADROOM_CHECK_SECONDS = 5.0
+
+
+class BuildHeadroomError(RuntimeError):
+    """Raised when free disk space falls below the configured floor mid-build."""
+
+
+def check_build_headroom() -> None:
+    """Fail a build that is consuming the filesystem the database lives on.
+
+    The check uses the same floor as worker admission, so a build cannot take
+    the guest below the level at which new work is already refused.
+    """
+    status = disk_status()
+    if not status.ok:
+        raise BuildHeadroomError(
+            f"Build aborted: free disk space fell to {status.free_gb:.1f} GB, "
+            f"below the {status.minimum_gb} GB floor. Builds can transiently "
+            f"consume several times the final image size; reduce the dependency "
+            f"set or free space before retrying."
+        )
 
 
 class EnvironmentBuilder(ABC):

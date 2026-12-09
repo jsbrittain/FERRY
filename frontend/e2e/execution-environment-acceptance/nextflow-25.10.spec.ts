@@ -165,6 +165,79 @@ test("Nextflow runs an amd64-only task inside Sysbox", async () => {
   expect(files).toContain("arch.txt");
 });
 
+test("Nextflow task cannot exceed the job disk quota", async () => {
+  test.setTimeout(600_000);
+  const TS = Date.now();
+  const bundleName = `Nextflow Disk Quota ${TS}`;
+
+  // A job's writable state is confined to quota-backed mounts: the outer
+  // container's root filesystem is read-only, and each task container's rootfs
+  // lives in the inner daemon's data root (also quota-backed). A task that
+  // writes more than the quota must fail rather than consume the filesystem
+  // PostgreSQL lives on.
+  //
+  // The default quota is well below the 3 GiB this task allocates. fallocate is
+  // used instead of dd: a multi-gigabyte write charges page cache to the task's
+  // memory cgroup, so the task is OOM-killed before the disk quota is reached.
+  // fallocate reserves extents without dirtying cache, so the quota is the only
+  // limit it can hit.
+  const mainNf = `nextflow.enable.dsl=2
+
+process hog {
+    container 'ubuntu:24.04'
+    script:
+    """
+    fallocate -l 3072M hog.bin
+    """
+}
+
+workflow {
+    hog()
+}
+`;
+  const config = `process {
+    container = 'ubuntu:24.04'
+    memory = '128.MB'
+}
+
+docker {
+    enabled = true
+}
+
+executor {
+    cpus = 2
+}
+`;
+
+  const project = await provisionExecutionTestProject(TS);
+  const { bundleId } = await createExecutionBundle(
+    project.id,
+    bundleName,
+    "nextflow-25.10",
+    "main.nf",
+    "nextflow",
+  );
+
+  await uploadBundleZip(project.id, bundleId, [
+    { name: "main.nf", content: mainNf },
+    { name: "nextflow.config", content: config },
+    { name: "ferry.yml", content: "images:\n  - ubuntu:24.04\n" },
+    { name: "params/ferry.yml", content: "outdir: /output\n" },
+  ]);
+
+  await submitBundleAsResearcher(project.id, bundleId);
+  const api = await researcherContext();
+  try {
+    await pollBuild(project.id, bundleId, api);
+  } finally {
+    await api.dispose();
+  }
+
+  await approveBundle(bundleId, project.moderatorEmail);
+  const log = await ensureExecutionFailed(project.id, bundleId);
+  expect(log).toMatch(/no space left on device/i);
+});
+
 test("Nextflow rejects a task memory request above the job budget", async () => {
   test.setTimeout(600_000);
   const TS = Date.now();
