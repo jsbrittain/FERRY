@@ -165,6 +165,74 @@ test("Nextflow runs an amd64-only task inside Sysbox", async () => {
   expect(files).toContain("arch.txt");
 });
 
+test("Nextflow rejects a platform directive that contradicts the images", async () => {
+  test.setTimeout(600_000);
+  const TS = Date.now();
+  const bundleName = `Nextflow Platform Conflict ${TS}`;
+
+  // The pipeline asks for linux/arm64 while the only declared image is
+  // amd64-only, so the build preloads linux/amd64. Left unchecked, the task
+  // would ask the inner daemon for an arm64 variant that is not present and
+  // fail during execution with a container error that explains nothing.
+  //
+  // This is host-independent: an amd64-only image resolves to linux/amd64 on
+  // both arm64 and amd64 guests, so the contradiction always exists.
+  const mainNf = `nextflow.enable.dsl=2
+
+process conflict {
+    container 'amd64/debian:bookworm-slim'
+    script:
+    """
+    uname -m
+    """
+}
+
+workflow {
+    conflict()
+}
+`;
+  const config = `process {
+    container = 'amd64/debian:bookworm-slim'
+    containerPlatform = 'linux/arm64'
+    memory = '128.MB'
+}
+
+docker {
+    enabled = true
+}
+
+executor {
+    cpus = 2
+}
+`;
+
+  const project = await provisionExecutionTestProject(TS);
+  const { bundleId } = await createExecutionBundle(
+    project.id,
+    bundleName,
+    "nextflow-25.10",
+    "main.nf",
+    "nextflow",
+  );
+
+  await uploadBundleZip(project.id, bundleId, [
+    { name: "main.nf", content: mainNf },
+    { name: "nextflow.config", content: config },
+    { name: "ferry.yml", content: "images:\n  - amd64/debian:bookworm-slim\n" },
+    { name: "params/ferry.yml", content: "outdir: /output\n" },
+  ]);
+
+  await submitBundleAsResearcher(project.id, bundleId);
+  const api = await researcherContext();
+  try {
+    await expect(pollBuild(project.id, bundleId, api)).rejects.toThrow(
+      /container platform of linux\/arm64/i,
+    );
+  } finally {
+    await api.dispose();
+  }
+});
+
 test("Nextflow task cannot exceed the job disk quota", async () => {
   test.setTimeout(600_000);
   const TS = Date.now();
