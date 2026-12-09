@@ -54,6 +54,12 @@ jobs:
     - name: Run resource limit tests
       run: make test-limits
 
+    - name: Run backup and restore checks
+      # The backup script is on the recovery path and is not exercised by any
+      # other test; this proves an archive is encrypted, keeps its key
+      # separate, and restores into a clean database.
+      run: make test-backup
+
     - name: Apply rate limit override for acceptance tests
       run: docker compose -f docker-compose.yml -f docker-compose.playwright.yml up -d backend
 
