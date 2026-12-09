@@ -881,6 +881,9 @@ make test         # run tests
 - `python -m pytest backend/tests/integration -v` — integration tests (requires full stack running for non-native targets)
 - `make test-smoke` — smoke tests against the live deployment, run from the host
   because they exercise the public TLS endpoint
+- `make test-backup` — exercises the backup and restore path against the running
+  stack: encryption, key separation, exclusions, `--verify`, and a dump restored
+  into a clean database. The recovery path has no other automated coverage.
 
 #### Test skips
 

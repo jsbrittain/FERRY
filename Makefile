@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -328,6 +328,12 @@ test-limits:
 	./scripts/platform.sh compose run --rm --no-deps --user root \
 		-v /var/run/docker.sock:/var/run/docker.sock:ro \
 		backend python3 -m pytest tests/limits -v --no-header -q --tb=short -p no:cacheprovider
+
+# Exercise backup and restore against the running stack: encryption, key
+# separation, exclusions, --verify, and a dump restored into a clean database.
+# The recovery path has no other automated coverage.
+test-backup:
+	./scripts/platform.sh run ./scripts/backup-selftest.sh
 
 # Run the execution (worker) integration test suite.
 # Worker source and test files are copied into the container at runtime;

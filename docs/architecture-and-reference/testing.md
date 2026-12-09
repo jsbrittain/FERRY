@@ -178,6 +178,7 @@ can.
 | `make test` | Unit + integration + worker + limits + smoke | PostgreSQL + Redis + `ferry_test` |
 | `make test-backend` | Backend unit + integration (in container) | Running installation (Multipass or OrbStack) |
 | `make test-limits` | Real-Docker resource-limit enforcement | Running stack and execution images |
+| `make test-backup` | Backup encryption, key separation, exclusions, `--verify`, and a dump restored into a clean database | Running stack (host Docker) |
 | `make playwright` | Institutional acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/researcher.spec.ts` | Researcher persona acceptance | Full running stack |
 | `make playwright CMD=e2e/acceptance/moderator.spec.ts` | Moderator persona acceptance | Full running stack |
