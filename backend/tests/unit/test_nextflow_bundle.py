@@ -90,6 +90,40 @@ class TestParseManifest:
         with pytest.raises(ManifestError, match="invalid platform"):
             parse_manifest(MANIFEST + "platform: amd64\n")
 
+    def test_platforms_default_to_empty(self):
+        manifest = parse_manifest(MANIFEST)
+        assert manifest.platforms == {}
+
+    def test_parses_per_image_platforms(self):
+        manifest = parse_manifest(
+            MANIFEST + "platforms:\n  articnetworkorg/bdbv-genepi:1.0.10: Linux/AMD64\n"
+        )
+        assert manifest.platforms == {
+            "articnetworkorg/bdbv-genepi:1.0.10": "linux/amd64"
+        }
+
+    def test_platforms_ignore_auto(self):
+        # 'auto' is the absence of a pin, so it is not recorded as one.
+        manifest = parse_manifest(
+            MANIFEST + "platforms:\n  articnetworkorg/bdbv-genepi:1.0.10: auto\n"
+        )
+        assert manifest.platforms == {}
+
+    def test_rejects_platform_for_undeclared_image(self):
+        # A typo would otherwise silently pin nothing.
+        with pytest.raises(ManifestError, match="which 'images' does not declare"):
+            parse_manifest(MANIFEST + "platforms:\n  other/tool:1.0: linux/amd64\n")
+
+    def test_rejects_invalid_per_image_platform(self):
+        with pytest.raises(ManifestError, match="invalid platforms"):
+            parse_manifest(
+                MANIFEST + "platforms:\n  articnetworkorg/bdbv-genepi:1.0.10: amd64\n"
+            )
+
+    def test_rejects_platforms_that_are_not_a_mapping(self):
+        with pytest.raises(ManifestError, match="'platforms' must be a mapping"):
+            parse_manifest(MANIFEST + "platforms:\n  - linux/amd64\n")
+
     def test_read_missing_manifest(self, tmp_path: Path):
         with pytest.raises(ManifestError, match="missing ferry.yml"):
             read_manifest(tmp_path)
@@ -270,6 +304,21 @@ class TestApplyManifest:
         assert bundle.images == ["articnetworkorg/bdbv-genepi:1.0.10"]
         assert bundle.source_repo == "https://github.com/artic-network/bdbv-genepi-nf"
         assert bundle.source_commit.startswith("af5be65")
+
+    def test_copies_per_image_platforms(self, tmp_path: Path):
+        from types import SimpleNamespace
+
+        (tmp_path / "ferry.yml").write_text(
+            MANIFEST + "platforms:\n  articnetworkorg/bdbv-genepi:1.0.10: linux/amd64\n"
+        )
+        bundle = SimpleNamespace(
+            images=[], source_repo="", source_commit="", image_platforms={"stale": "x"}
+        )
+        apply_manifest(bundle, tmp_path)
+        # Replacement, not merge: the manifest is the authority.
+        assert bundle.image_platforms == {
+            "articnetworkorg/bdbv-genepi:1.0.10": "linux/amd64"
+        }
 
     def test_missing_manifest_raises(self, tmp_path: Path):
         from types import SimpleNamespace
@@ -492,6 +541,64 @@ class TestPlatformResolution:
         )
         assert specs == []
         assert "not available under this host's platform policy" in error
+
+    def test_pin_overrides_auto_for_that_image_only(self):
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64", "arm64"]),
+            ["repo/native:1", "repo/amd64:1"],
+            "auto",
+            "linux/arm64",
+            {"repo/amd64:1": "linux/amd64"},
+        )
+        assert error is None
+        assert [(ref, selected) for ref, selected, _, _ in specs] == [
+            ("repo/native:1", "linux/arm64"),
+            ("repo/amd64:1", "linux/amd64"),
+        ]
+
+    def test_pin_overrides_the_manifest_wide_platform(self):
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64", "arm64"]),
+            ["repo/tool:1"],
+            "linux/amd64",
+            "linux/arm64",
+            {"repo/tool:1": "linux/arm64"},
+        )
+        assert error is None
+        assert specs[0][1] == "linux/arm64"
+        # An explicit pin is the only allowed platform for that image.
+        assert specs[0][2] == ["linux/arm64"]
+
+    def test_pin_outside_host_policy_is_rejected_with_context(self, monkeypatch):
+        from app.core.config import settings
+
+        monkeypatch.setattr(settings, "execution_emulation_enabled", False)
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["amd64", "arm64"]),
+            ["repo/tool:1"],
+            "auto",
+            "linux/arm64",
+            {"repo/tool:1": "linux/amd64"},
+        )
+        assert specs == []
+        assert "pinned to linux/amd64" in error
+        assert "EXECUTION_EMULATION_ENABLED" in error
+
+    def test_pin_to_a_platform_the_registry_lacks_is_rejected(self):
+        builder = NextflowBuilder()
+        specs, error = builder._resolve_image_platforms(
+            self._client(["arm64"]),
+            ["repo/tool:1"],
+            "auto",
+            "linux/arm64",
+            {"repo/tool:1": "linux/amd64"},
+        )
+        assert specs == []
+        assert "pinned to linux/amd64" in error
+        assert "the registry publishes" in error
 
     def test_single_manifest_is_resolved_after_pull(self):
         class Data:

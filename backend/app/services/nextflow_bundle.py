@@ -42,11 +42,29 @@ class NextflowManifest:
     # otherwise the host's configured emulated platform. "native" and explicit
     # platform values are advanced overrides. Normal bundles omit this.
     platform: str = "auto"
+    # Per-image platform pins: image reference -> platform token. They take
+    # precedence over `platform` for the image they name, which is what makes a
+    # pipeline mixing native and emulated images expressible without a
+    # pipeline-wide setting.
+    platforms: dict[str, str] = field(default_factory=dict)
 
     @property
     def image_tags(self) -> list[str]:
         """The tags the pipeline will ask its inner daemon for."""
         return [ref.split("@")[0].rsplit(":", 1)[-1] for ref in self.images]
+
+
+def _parse_platform(value: object, *, origin: str, field: str) -> str:
+    """Validate a platform token: 'auto', 'native', or os/arch[/variant]."""
+    if not isinstance(value, str):
+        raise ManifestError(f"{origin}: {field} must be a string")
+    platform = value.strip().lower()
+    if platform not in {"auto", "native"} and not _PLATFORM.match(platform):
+        raise ManifestError(
+            f"{origin}: invalid {field} {value!r}; use 'auto', 'native', or an "
+            "OS/architecture such as 'linux/amd64'"
+        )
+    return platform
 
 
 def parse_manifest(text: str, *, origin: str = MANIFEST_FILENAME) -> NextflowManifest:
@@ -86,20 +104,36 @@ def parse_manifest(text: str, *, origin: str = MANIFEST_FILENAME) -> NextflowMan
     raw_platform = data.get("platform", "auto")
     if raw_platform is None:
         raw_platform = "auto"
-    if not isinstance(raw_platform, str):
-        raise ManifestError(f"{origin}: 'platform' must be a string")
-    platform = raw_platform.strip().lower()
-    if platform not in {"auto", "native"} and not _PLATFORM.match(platform):
-        raise ManifestError(
-            f"{origin}: invalid platform {raw_platform!r}; use 'auto', 'native', "
-            "or an OS/architecture such as 'linux/amd64'"
-        )
+    platform = _parse_platform(raw_platform, origin=origin, field="platform")
+
+    platforms: dict[str, str] = {}
+    raw_platforms = data.get("platforms")
+    if raw_platforms is not None:
+        if not isinstance(raw_platforms, dict):
+            raise ManifestError(
+                f"{origin}: 'platforms' must be a mapping of image reference to "
+                "platform"
+            )
+        for raw_ref, raw_value in raw_platforms.items():
+            ref = str(raw_ref).strip()
+            if ref not in images:
+                raise ManifestError(
+                    f"{origin}: 'platforms' names {ref!r}, which 'images' does not "
+                    f"declare. Declared images: {', '.join(images)}."
+                )
+            value = _parse_platform(
+                raw_value, origin=origin, field=f"platforms[{ref!r}]"
+            )
+            # 'auto' is the absence of a pin, not a pin to nothing.
+            if value != "auto":
+                platforms[ref] = value
 
     return NextflowManifest(
         images=images,
         source_repo=repo,
         source_commit=commit,
         platform=platform,
+        platforms=platforms,
     )
 
 
@@ -121,6 +155,7 @@ def apply_manifest(bundle, bundle_path: Path) -> None:
     """
     manifest = read_manifest(bundle_path)
     bundle.images = list(manifest.images)
+    bundle.image_platforms = dict(manifest.platforms)
     bundle.source_repo = manifest.source_repo or ""
     bundle.source_commit = manifest.source_commit or ""
 

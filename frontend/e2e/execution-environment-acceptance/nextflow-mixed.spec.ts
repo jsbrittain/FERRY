@@ -70,6 +70,94 @@ function platformFor(metadata: any, ref: string): string | undefined {
   return key ? platforms[key] : undefined;
 }
 
+test("Nextflow honours a per-image platform pin", async () => {
+  test.setTimeout(900_000);
+  const TS = Date.now();
+  const bundleName = `Nextflow Pinned Platform ${TS}`;
+
+  // Pinning ubuntu:24.04 (a multi-arch image) to linux/amd64 forces emulation
+  // on an arm64 guest. The task asserts x86_64 itself, so completion proves the
+  // pin took effect: without it the image would resolve natively and the
+  // assertion would fail.
+  //
+  // On an amd64 host the pin is native and the assertion still holds; the spec
+  // documents the pin either way.
+  const mainNf = `nextflow.enable.dsl=2
+
+process pinned {
+    container 'ubuntu:24.04'
+    publishDir '/output', mode: 'copy'
+    output:
+        path 'pinned.txt'
+    script:
+    """
+    arch=\\$(uname -m)
+    test "\\$arch" = "x86_64"
+    echo "\\$arch" > pinned.txt
+    """
+}
+
+workflow {
+    pinned()
+}
+`;
+  const config = `process {
+    container = 'ubuntu:24.04'
+    memory = '256.MB'
+}
+
+docker {
+    enabled = true
+}
+
+executor {
+    cpus = 2
+}
+`;
+
+  const project = await provisionExecutionTestProject(TS);
+  const { bundleId } = await createExecutionBundle(
+    project.id,
+    bundleName,
+    "nextflow-25.10",
+    "main.nf",
+    "nextflow",
+  );
+
+  await uploadBundleZip(project.id, bundleId, [
+    { name: "main.nf", content: mainNf },
+    { name: "nextflow.config", content: config },
+    {
+      name: "ferry.yml",
+      content: "images:\n  - ubuntu:24.04\nplatforms:\n  ubuntu:24.04: linux/amd64\n",
+    },
+    { name: "params/ferry.yml", content: "outdir: /output\n" },
+  ]);
+
+  // The pin is reviewable state on the bundle, not just a build-time detail.
+  const state = await getBundleState(project.id, bundleId);
+  expect(state.images).toContain("ubuntu:24.04");
+  expect(state.image_platforms).toEqual({ "ubuntu:24.04": "linux/amd64" });
+
+  await submitBundleAsResearcher(project.id, bundleId);
+  const api = await researcherContext();
+  try {
+    await pollBuild(project.id, bundleId, api);
+  } finally {
+    await api.dispose();
+  }
+
+  await approveBundle(bundleId, project.moderatorEmail);
+  await ensureExecutionCompleted(project.id, bundleId);
+
+  const files = await outputFileNames(
+    project.id,
+    bundleId,
+    project.moderatorEmail,
+  );
+  expect(files).toContain("pinned.txt");
+});
+
 test("Nextflow resolves mixed native and emulated images per image", async ({
   page,
 }) => {

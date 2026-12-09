@@ -92,6 +92,12 @@ class AnalysisBundle(Base):
     images: Mapped[list] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'::json")
     )
+    # Per-image platform pins declared in ferry.yml. Empty for bundles that do
+    # not pin any image, and for non-Nextflow bundles. Reviewer-visible state:
+    # it is part of the approved artefact.
+    image_platforms: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     # Requested runtime scratch quota. Zero means the platform default.
     requested_disk_mb: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

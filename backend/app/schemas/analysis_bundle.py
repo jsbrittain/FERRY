@@ -94,6 +94,7 @@ class AnalysisBundleRead(BaseModel):
     outputs: list[str] = []
     parameters: dict = {}
     images: list[str] = []
+    image_platforms: dict[str, str] = {}
     source_repo: str = ""
     source_commit: str = ""
     requested_disk_mb: int = 0
