@@ -9,6 +9,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,11 +39,17 @@ class ExecutionImage(Base):
     )
     # Resolved platform per declared task image, and the registry digests that
     # were resolved at build time. These are provenance, not configuration.
-    platforms: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    image_digests: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    platforms: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
+    image_digests: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     # Foreign-architecture platforms present in this execution image. Recorded
     # so execution can enable the Sysbox binfmt helper and audit the fact.
-    emulated_platforms: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    emulated_platforms: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'::json")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -89,19 +89,26 @@ class AnalysisBundle(Base):
     # Declared container images (Nextflow execution class), parsed from the
     # bundle's ferry.yml at upload so a reviewer can see exactly what will run
     # before approving. Empty for other interpreters.
-    images: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    images: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default=text("'[]'::json")
+    )
     # Requested runtime scratch quota. Zero means the platform default.
     requested_disk_mb: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
     # Set at approval; the value copied onto each execution request.
     approved_disk_mb: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    source_repo: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    source_commit: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    source_repo: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
+    source_commit: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
     build_strategy: Mapped[BuildStrategy] = mapped_column(
         Enum(BuildStrategy, name="build_strategy", values_callable=enum_values),
         nullable=False,
         default=BuildStrategy.INSTITUTIONAL,
+        server_default=BuildStrategy.INSTITUTIONAL.value,
     )
     # NOTE:
     # This field mirrors the BuildRequest lifecycle for historical reasons.
@@ -128,8 +135,11 @@ class AnalysisBundle(Base):
         ),
         nullable=False,
         default=BundleCheckStatus.NOT_CHECKED,
+        server_default=BundleCheckStatus.NOT_CHECKED.value,
     )
-    check_log: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    check_log: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )
     execution_image_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("execution_images.id"), nullable=True
     )

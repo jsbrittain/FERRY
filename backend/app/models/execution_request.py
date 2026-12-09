@@ -40,7 +40,9 @@ class ExecutionRequest(Base):
         UUID(as_uuid=True), ForeignKey("analysis_bundles.id"), nullable=False
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=3600)
+    timeout_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3600, server_default="3600"
+    )
     # Snapshot of the bundle's approved quota at request creation.
     disk_limit_mb: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"

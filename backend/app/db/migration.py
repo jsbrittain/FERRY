@@ -43,7 +43,7 @@ def ensure_migrated() -> None:
         "This indicates a schema created by the old development-time "
         "create_all() mechanism. Alembic cannot safely adopt this "
         "schema automatically. "
-        "To adopt, manually verify the schema matches the initial "
+        "To adopt, manually verify the schema matches the baseline "
         "migration and run: alembic stamp head"
     )
 
