@@ -135,15 +135,32 @@ Four execution environment acceptance tests, one per published environment. Each
 | `conda.spec.ts` | Conda | Can install conda dependencies, build image, execute, produce outputs |
 | `nextflow-25.10.spec.ts` | Nextflow 25.10 | Can preload declared images, run a nested workflow, and produce outputs |
 
+The Nextflow environment carries an additional acceptance test for the workflow
+platform policy:
+
+| Test | What it proves |
+|------|----------------|
+| `nextflow-mixed.spec.ts` | One pipeline, two images, two platform decisions: a multi-arch image resolves native while an amd64-only image resolves to `linux/amd64` in the same job. |
+
+`nextflow-mixed.spec.ts` asserts both layers. Each task checks its own
+`uname -m`, so a wrong container fails the job; the release package's
+`execution_metadata.json` is then checked for the resolved platform per image
+and the emulated platform set. The second assertion is the one that proves the
+policy rather than its outcome, because a pipeline-wide platform decision could
+still produce plausible outputs while resolving one image incorrectly. On an
+amd64 host both images resolve natively and the emulation assertion inverts
+rather than being skipped.
+
 Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
 ### Feature e2e Tests
 
 - `frontend/e2e/custom-build-workflow.spec.ts` — validates the Custom Build strategy end-to-end
 
-The Nextflow acceptance tests (`nextflow-25.10.spec.ts`) are excluded by name on
-the CI command line because GitHub runners cannot initialise `sysbox-fs`; they
-run in every environment that can.
+The Nextflow acceptance tests (`nextflow-25.10.spec.ts` and
+`nextflow-mixed.spec.ts`) are excluded by name on the CI command line because
+GitHub runners cannot initialise `sysbox-fs`; they run in every environment that
+can.
 
 ## Quick Reference
 
@@ -164,3 +181,4 @@ run in every environment that can.
 | `make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts` | Python 3.13 EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts` | Conda EE acceptance | Full running stack |
 | `make playwright CMD=e2e/execution-environment-acceptance/nextflow-25.10.spec.ts` | Nextflow EE acceptance | Full running stack with Sysbox |
+| `make playwright CMD=e2e/execution-environment-acceptance/nextflow-mixed.spec.ts` | Mixed native/emulated workflow acceptance | Full running stack with Sysbox |
