@@ -227,9 +227,16 @@ with `EROFS`. `scripts/setup-sysbox.sh` provisions the flag and
 
 With both classes read-only, a job's writable state is confined to the
 quota-backed mounts: `/work`, `/output`, and the workflow class's
-`/var/lib/docker`. Standard Docker builds still use host daemon storage and are
-bounded by post-build image-size checking rather than a per-build quota; that
-remains a documented boundary.
+`/var/lib/docker`. Task containers spawned by the workflow class's inner daemon
+also keep their rootfs there, so they inherit the same quota.
+
+Standard Docker builds run on the host daemon, whose data root is not
+quota-backed. They are bounded by two checks: the finished image size against
+`max_build_image_mb`, and an in-flight headroom guard that aborts the build when
+free space reaches `min_free_disk_gb` — the same floor at which new work is
+refused. The guard exists because transient build storage is unconnected to the
+final image size: a measured 3 GiB intermediate `RUN` produced a 132 MiB image
+while moving ~1.9 GiB of guest disk.
 
 ### Scratch provisioning
 

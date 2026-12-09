@@ -1,6 +1,13 @@
+from unittest.mock import patch
+
 import pytest
 
-from app.builders.base import BuildResult, EnvironmentBuilder
+from app.builders.base import (
+    BuildHeadroomError,
+    BuildResult,
+    EnvironmentBuilder,
+    check_build_headroom,
+)
 
 
 class TestBuildResult:
@@ -33,3 +40,27 @@ class TestEnvironmentBuilder:
     def test_abc_cannot_be_instantiated(self):
         with pytest.raises(TypeError):
             EnvironmentBuilder()  # type: ignore
+
+
+class TestBuildHeadroom:
+    @patch("app.builders.base.disk_status")
+    def test_passes_when_above_the_floor(self, mock_disk_status):
+        from types import SimpleNamespace
+
+        mock_disk_status.return_value = SimpleNamespace(
+            ok=True, free_gb=42.0, minimum_gb=5
+        )
+        check_build_headroom()  # must not raise
+
+    @patch("app.builders.base.disk_status")
+    def test_raises_below_the_floor(self, mock_disk_status):
+        from types import SimpleNamespace
+
+        mock_disk_status.return_value = SimpleNamespace(
+            ok=False, free_gb=1.2, minimum_gb=5
+        )
+        with pytest.raises(BuildHeadroomError) as exc:
+            check_build_headroom()
+        # The message has to say what happened and what to do about it.
+        assert "1.2 GB" in str(exc.value)
+        assert "below the 5 GB floor" in str(exc.value)

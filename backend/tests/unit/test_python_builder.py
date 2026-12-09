@@ -71,6 +71,34 @@ class TestPythonBuilder:
         assert result.duration_seconds >= 0
         mock_client.images.build.assert_called_once()
 
+    @patch("app.builders.python.check_build_headroom")
+    @patch("app.builders.python.docker.from_env")
+    def test_build_aborts_when_disk_headroom_is_lost(
+        self, mock_docker_from_env, mock_check_headroom
+    ):
+        from app.builders.base import BuildHeadroomError
+
+        mock_check_headroom.side_effect = BuildHeadroomError("disk floor reached")
+        mock_client = MagicMock()
+        mock_client.images.build.return_value = (MagicMock(), [{"stream": "Step 1/1"}])
+        mock_client.images.get.return_value = None
+        mock_docker_from_env.return_value = mock_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_path = Path(tmp)
+            (bundle_path / "requirements.txt").write_text("numpy")
+            result = self.builder.build(
+                bundle_path=bundle_path,
+                dockerfile=PythonBuilder.get_template_dockerfile(),
+                base_image="ferry/python-3.13:latest",
+                image_tag="ferry/builds/test:abc",
+            )
+
+        # A build that crosses the floor must fail even though Docker would have
+        # completed it: the final image size is not a bound on transient use.
+        assert result.success is False
+        assert "disk floor reached" in result.build_log
+
     @patch("app.builders.python.docker.from_env")
     def test_build_handles_docker_exception(self, mock_docker_from_env):
         mock_client = MagicMock()
