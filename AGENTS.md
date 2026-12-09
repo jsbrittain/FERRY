@@ -958,7 +958,9 @@ frontend/e2e/
 ├── execution-environment-acceptance/  # Tier 3: Execution Environment Acceptance
 │   ├── python-3.13.spec.ts        Proves python-3.13 honours its execution contract
 │   ├── python-3.14.spec.ts        Proves python-3.14 honours its execution contract
-│   └── conda.spec.ts              Proves the conda environment honours its execution contract
+│   ├── conda.spec.ts              Proves the conda environment honours its execution contract
+│   ├── nextflow-25.10.spec.ts     Proves the Nextflow environment runs nested workflows
+│   └── nextflow-mixed.spec.ts     Proves per-image native/emulated platform resolution
 └── helpers/                       Shared test infrastructure
 ```
 
@@ -1012,6 +1014,7 @@ Each execution environment acceptance test verifies that a published EE honours 
 make playwright CMD=e2e/execution-environment-acceptance/python-3.14.spec.ts
 make playwright CMD=e2e/execution-environment-acceptance/python-3.13.spec.ts
 make playwright CMD=e2e/execution-environment-acceptance/conda.spec.ts
+make playwright CMD=e2e/execution-environment-acceptance/nextflow-mixed.spec.ts
 ```
 
 ### Deployment user
