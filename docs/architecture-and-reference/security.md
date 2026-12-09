@@ -158,6 +158,32 @@ accompanied by structured metadata.
 
 ---
 
+## Backups
+
+A backup archive contains the PostgreSQL dump, `.env` (therefore `SECRET_KEY`
+and the administrator password), released output packages, and uploaded
+analysis code. It is treated as institutional secret material, not as an
+operational artefact:
+
+- **Encrypted at rest.** `scripts/backup.sh` encrypts every archive with `age`
+  when available, falling back to `openssl` with `pbkdf2`. There is no
+  plaintext mode; the script refuses to keep an archive that is not encrypted.
+- **Key separated from data.** The key lives in the maintenance account's home
+  directory, outside both the archive and the backup directory. Storing it with
+  the archive would provide no confidentiality, because the archive holds
+  `.env`.
+- **No plaintext staging survives.** The dump and the `.env` copy are staged in
+  a mode-`0700` temporary directory that is removed on exit, and the archive is
+  encrypted as a stream rather than assembled in the clear.
+- **Disposable state excluded.** Execution scratch (including the loopback
+  image) and the institutional data mount are excluded, so archives stay small
+  and do not duplicate institution-owned data.
+
+Recording cipher suites, key lifetimes and the migration path for transport and
+at-rest cryptography is tracked separately as part of post-quantum readiness.
+
+---
+
 ## Email Notifications
 
 The platform sends responsibility-transfer email notifications triggered by
