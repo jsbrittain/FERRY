@@ -279,6 +279,11 @@ The `PUBLIC_URL_HOST` variable is derived from `FERRY_REACHABLE_URL` at runtime 
 - Execution containers run with: `cap_drop=["ALL"]`, read-only rootfs, `no-new-privileges`,
   tmpfs for `/tmp` and `/output`, disabled networking, and configurable resource limits
   (`execution_mem_limit`, `execution_cpu_limit`, `execution_pids_limit`, `max_output_size_mb`)
+- Workflow containers need `sysbox-mgr --relaxed-read-only` (provisioned by
+  `setup-sysbox.sh`): their inner Docker daemon must create a cgroup, which
+  Sysbox refuses on a read-only rootfs without it. A task container's rootfs
+  lives in the inner daemon's quota-backed data root, so it inherits the job
+  quota.
 - All archives (bundle uploads, container outputs) are treated as untrusted:
   symlinks rejected, path traversal blocked, decompression size limited
 - Backups are encrypted at rest (`age`, falling back to `openssl`) and the key
