@@ -157,6 +157,10 @@ device". It uses `fallocate` rather than `dd` because a multi-gigabyte buffered
 write is charged to the task's memory cgroup, so the task is OOM-killed before
 the disk quota is reached — the failure would prove the wrong bound.
 
+The same file proves the platform contract: a `nextflow.config` that asks for a
+platform its declared image will not run at must be rejected at build time with
+both platforms named, rather than failing later inside the task container.
+
 Institutional workflow (project provisioning, bundle creation, submission, approval/release) is handled by helpers and is not under test here. Each test focuses on the environment's runtime contract.
 
 ### Feature e2e Tests

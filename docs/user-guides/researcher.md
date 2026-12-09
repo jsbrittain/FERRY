@@ -115,10 +115,13 @@ platform the host cannot run fails the build with a message naming the setting
 to change.
 
 If your `nextflow.config` sets a platform itself (for example
-`containerPlatform = 'linux/amd64'`), the build rejects the bundle when that
-contradicts how an unpinned image resolved — the pipeline would otherwise ask
-the inner daemon for an image variant that was never preloaded. Either remove
-the directive or pin the image in `ferry.yml`.
+`containerPlatform = 'linux/amd64'`), the build rejects the bundle whenever that
+contradicts how an image will actually run — the pipeline would otherwise ask
+the inner daemon for an image variant that was never preloaded, and the task
+would fail during execution with an error that says nothing about the cause. The
+message names both platforms. Either remove the directive or pin the image to
+that platform under `platforms:`. A directive built from `${…}` cannot be
+evaluated, so it is not checked; the build log notes when that happens.
 
 ### Declaring data resources
 

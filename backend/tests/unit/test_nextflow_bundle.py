@@ -186,6 +186,21 @@ class TestBuilder:
         with pytest.raises(ManifestError):
             NextflowBuilder().dependency_hash(tmp_path)
 
+    def test_dependency_hash_is_config_sensitive(self, tmp_path: Path):
+        # nextflow.config decides which images tasks request and which platform
+        # they ask for. A changed config must not reuse an image built for the
+        # previous one, because the pre-build checks are skipped with the build.
+        (tmp_path / "ferry.yml").write_text(MANIFEST)
+        builder = NextflowBuilder()
+        (tmp_path / "nextflow.config").write_text(CONFIG)
+        first = builder.dependency_hash(tmp_path)
+        (tmp_path / "nextflow.config").write_text(
+            CONFIG + "\nprocess { containerPlatform = 'linux/amd64' }\n"
+        )
+        assert builder.dependency_hash(tmp_path) != first
+        # Stable for identical content.
+        assert builder.dependency_hash(tmp_path) == builder.dependency_hash(tmp_path)
+
     def test_detects_tag_drift(self, tmp_path: Path):
         builder = NextflowBuilder()
         (tmp_path / "nextflow.config").write_text(
@@ -647,3 +662,135 @@ class TestPlatformResolution:
         )
         assert "repo/b:1" in error
         assert "repo/a:1" in platforms
+
+
+class TestDeclaredPlatforms:
+    def _config(self, tmp_path: Path, text: str) -> Path:
+        (tmp_path / "nextflow.config").write_text(text)
+        return tmp_path
+
+    def test_reads_camel_case_directive(self, tmp_path: Path):
+        from app.services.nextflow_bundle import declared_platforms
+
+        self._config(tmp_path, "process {\n  containerPlatform = 'linux/amd64'\n}\n")
+        platforms, dynamic = declared_platforms(tmp_path)
+        assert platforms == ["linux/amd64"]
+        assert dynamic is False
+
+    def test_reads_snake_case_directive(self, tmp_path: Path):
+        from app.services.nextflow_bundle import declared_platforms
+
+        self._config(tmp_path, "process { container_platform = 'linux/amd64' }\n")
+        platforms, _ = declared_platforms(tmp_path)
+        assert platforms == ["linux/amd64"]
+
+    def test_ignores_commented_directives(self, tmp_path: Path):
+        from app.services.nextflow_bundle import declared_platforms
+
+        self._config(
+            tmp_path,
+            "// containerPlatform = 'linux/amd64'\n"
+            "# containerPlatform = 'linux/arm64'\n",
+        )
+        platforms, dynamic = declared_platforms(tmp_path)
+        assert platforms == []
+        assert dynamic is False
+
+    def test_flags_dynamic_directive(self, tmp_path: Path):
+        from app.services.nextflow_bundle import declared_platforms
+
+        self._config(tmp_path, 'process { containerPlatform = "${params.plat}" }\n')
+        platforms, dynamic = declared_platforms(tmp_path)
+        assert platforms == []
+        assert dynamic is True
+
+    def test_missing_config(self, tmp_path: Path):
+        from app.services.nextflow_bundle import declared_platforms
+
+        platforms, dynamic = declared_platforms(tmp_path)
+        assert platforms == []
+        assert dynamic is False
+
+
+class TestPipelinePlatformConflict:
+    @staticmethod
+    def _specs(*pairs):
+        return [(ref, platform, [platform], [platform]) for ref, platform in pairs]
+
+    def _manifest(self, platforms=None):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(platforms=platforms or {})
+
+    def test_conflict_is_rejected_with_both_platforms(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text(
+            "process { containerPlatform = 'linux/amd64' }\n"
+        )
+        builder = NextflowBuilder()
+        error, warning = builder._check_platform_conflicts(
+            tmp_path,
+            self._manifest(),
+            self._specs(("repo/tool:1", "linux/arm64")),
+        )
+        assert warning is None
+        assert "linux/amd64" in error
+        assert "linux/arm64" in error
+        assert "repo/tool:1" in error
+        assert "platforms:" in error
+
+    def test_consistent_pipeline_is_accepted(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text(
+            "process { containerPlatform = 'linux/amd64' }\n"
+        )
+        builder = NextflowBuilder()
+        error, _ = builder._check_platform_conflicts(
+            tmp_path,
+            self._manifest(),
+            self._specs(("repo/tool:1", "linux/amd64")),
+        )
+        assert error is None
+
+    def test_pin_to_the_pipeline_platform_is_accepted(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text(
+            "process { containerPlatform = 'linux/amd64' }\n"
+        )
+        builder = NextflowBuilder()
+        error, _ = builder._check_platform_conflicts(
+            tmp_path,
+            self._manifest({"repo/tool:1": "linux/amd64"}),
+            self._specs(("repo/tool:1", "linux/amd64")),
+        )
+        assert error is None
+
+    def test_pin_to_a_different_platform_is_rejected_as_a_pin(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text(
+            "process { containerPlatform = 'linux/amd64' }\n"
+        )
+        builder = NextflowBuilder()
+        error, _ = builder._check_platform_conflicts(
+            tmp_path,
+            self._manifest({"repo/tool:1": "linux/arm64"}),
+            self._specs(("repo/tool:1", "linux/arm64")),
+        )
+        assert "pinned to linux/arm64" in error
+        assert "linux/amd64" in error
+
+    def test_dynamic_directive_warns_instead_of_rejecting(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text(
+            'process { containerPlatform = "${params.plat}" }\n'
+        )
+        builder = NextflowBuilder()
+        error, warning = builder._check_platform_conflicts(
+            tmp_path, self._manifest(), self._specs(("repo/tool:1", "linux/arm64"))
+        )
+        assert error is None
+        assert "could not be evaluated" in warning
+
+    def test_no_directive_is_accepted(self, tmp_path: Path):
+        (tmp_path / "nextflow.config").write_text("process { container = 'x' }\n")
+        builder = NextflowBuilder()
+        error, warning = builder._check_platform_conflicts(
+            tmp_path, self._manifest(), self._specs(("repo/tool:1", "linux/arm64"))
+        )
+        assert error is None
+        assert warning is None

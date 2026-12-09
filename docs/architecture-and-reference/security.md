@@ -291,3 +291,14 @@ The precedence is per-image pin, then the manifest-wide `platform` key, then
 `EXECUTION_EMULATION_ENABLED`, because the alternative is a container that
 cannot start. Pins participate in the execution-image cache key, so changing a
 pin rebuilds rather than reusing an image resolved under the old policy.
+
+A pipeline may set its own platform (`containerPlatform` in `nextflow.config`).
+That directive is cross-checked against the resolved platforms at build time: if
+it names a platform an image did not preload at, the build is rejected with both
+values in the message. The check is a text scan, so a directive built from
+`${…}` is reported as unchecked rather than guessed at.
+
+The pipeline configuration is part of the execution-image cache key for the same
+reason. Without it, a changed `nextflow.config` would reuse an image built for
+the previous one, and the checks that read it would be skipped along with the
+build.

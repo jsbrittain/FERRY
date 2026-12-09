@@ -37,6 +37,7 @@ from app.execution.util import truncation_note
 from app.services.nextflow_bundle import (
     ManifestError,
     declared_containers,
+    declared_platforms,
     read_manifest,
 )
 
@@ -178,8 +179,18 @@ class NextflowBuilder(EnvironmentBuilder):
         Declared references are hashed as written. Pinning by digest makes this
         a true content address; pinning by tag makes it tag-addressed, which is
         convenient but will not notice an upstream tag being repointed.
+
+        The pipeline configuration is part of the key because it decides which
+        images tasks request and which platform they ask for. Without it, a
+        changed ``nextflow.config`` would reuse an execution image built for the
+        previous one — and the pre-build checks that read it would be skipped
+        along with the build.
         """
         manifest = read_manifest(bundle_path)
+        config = bundle_path / "nextflow.config"
+        config_digest = (
+            hashlib.sha256(config.read_bytes()).hexdigest() if config.is_file() else ""
+        )
         # Increment the pack version when the image layout changes so cached
         # execution images are not reused with a stale runtime layout.
         payload = {
@@ -191,7 +202,8 @@ class NextflowBuilder(EnvironmentBuilder):
             "native": native_platform(),
             "emulation_enabled": settings.execution_emulation_enabled,
             "emulated_platform": emulated_platform(),
-            "pack_version": 9,
+            "nextflow_config": config_digest,
+            "pack_version": 10,
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -280,6 +292,13 @@ class NextflowBuilder(EnvironmentBuilder):
             "[build] resolved platforms: "
             + ", ".join(f"{ref}={selected}" for ref, selected, _, _ in specs)
         )
+
+        conflict, warning = self._check_platform_conflicts(bundle_path, manifest, specs)
+        if warning:
+            log_lines.append(warning)
+        if conflict:
+            log_lines.append(f"[build] platform resolution failed: {conflict}")
+            return self._failed(log_lines, started)
 
         try:
             script = (
@@ -512,6 +531,54 @@ class NextflowBuilder(EnvironmentBuilder):
                 "image platform outside host policy: " + ", ".join(unsupported),
             )
         return platforms, digests, None
+
+    def _check_platform_conflicts(
+        self,
+        bundle_path: Path,
+        manifest,
+        specs: list[tuple[str, str, list[str], list[str] | None]],
+    ) -> tuple[str | None, str | None]:
+        """Reject a pipeline platform directive that contradicts resolution.
+
+        A pipeline that sets ``containerPlatform`` asks its inner daemon for
+        that platform at execution time. If the build preloaded the image at a
+        different platform, the task fails with a container error that says
+        nothing about the cause. Rejecting at build time with both platforms
+        named is the only place the researcher can still act on it.
+
+        Returns ``(error, warning)``.
+        """
+        try:
+            requested, dynamic = declared_platforms(bundle_path)
+        except OSError:
+            return None, None
+
+        warning = None
+        if dynamic and not requested:
+            warning = (
+                "[build] nextflow.config sets a container platform that could not "
+                "be evaluated; it was not checked against the resolved images"
+            )
+
+        pinned = getattr(manifest, "platforms", {}) or {}
+        for value in requested:
+            wanted = normalize_platform(value)
+            for ref, selected, _, _ in specs:
+                if normalize_platform(selected) == wanted:
+                    continue
+                if ref in pinned:
+                    detail = f"{ref} is pinned to {pinned[ref]} in ferry.yml"
+                else:
+                    detail = f"{ref} resolves to {selected} on this host"
+                return (
+                    f"nextflow.config sets a container platform of {wanted}, but "
+                    f"{detail}. The task would ask its inner daemon for an image "
+                    f"variant that was not preloaded. Remove the platform "
+                    f"directive, or declare the image at {wanted} under "
+                    f"'platforms:' in ferry.yml.",
+                    warning,
+                )
+        return None, warning
 
     def _check_declared_against_pipeline(
         self, bundle_path: Path, images: list[str]

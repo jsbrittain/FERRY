@@ -28,6 +28,9 @@ _IMAGE_REF = re.compile(
 # malformed manifest is rejected at upload time.
 _PLATFORM = re.compile(r"^[a-z0-9]+/[a-z0-9_]+(?:/[a-z0-9_]+)?$")
 
+# Nextflow's process directive is camelCase; some pipelines spell it snake_case.
+_PLATFORM_DIRECTIVE = re.compile(r"container_?[Pp]latform\s*=\s*[\"']([^\"']+)[\"']")
+
 
 class ManifestError(ValueError):
     """Raised when ferry.yml is missing, malformed, or declares something unsafe."""
@@ -158,6 +161,35 @@ def apply_manifest(bundle, bundle_path: Path) -> None:
     bundle.image_platforms = dict(manifest.platforms)
     bundle.source_repo = manifest.source_repo or ""
     bundle.source_commit = manifest.source_commit or ""
+
+
+def declared_platforms(bundle_path: Path) -> tuple[list[str], bool]:
+    """Container platforms the pipeline asks for, best-effort.
+
+    Nextflow exposes this as the ``containerPlatform`` process directive (some
+    pipelines spell it ``container_platform``). Like ``declared_containers``,
+    this is a text scan: it exists to catch a pipeline that pins itself to a
+    platform the build did not preload, not to evaluate dynamic references.
+    Returns the literal platforms found and whether a dynamic one was seen.
+    """
+    config = bundle_path / "nextflow.config"
+    if not config.is_file():
+        return [], False
+
+    platforms: list[str] = []
+    dynamic = False
+    for line in config.read_text().splitlines():
+        stripped = line.strip()
+        if stripped.startswith("//") or stripped.startswith("#"):
+            continue
+        for match in _PLATFORM_DIRECTIVE.finditer(line):
+            value = match.group(1).strip()
+            if "$" in value:
+                dynamic = True
+                continue
+            if value and value not in platforms:
+                platforms.append(value)
+    return platforms, dynamic
 
 
 def declared_containers(bundle_path: Path) -> list[str]:
