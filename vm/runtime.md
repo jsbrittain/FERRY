@@ -32,6 +32,7 @@ Image builds and the optional AI model are the heavy consumers.
 /var/lib/ferry/data     # institutional data mount point (NFS, cloud storage)
 /var/lib/ferry/outputs  # job output storage
 /var/lib/ferry/scratch  # quota-enabled XFS execution scratch
+/var/backups/ferry      # backup archives, owned by the maintenance account
 /var/log/ferry          # audit and application logs
 ```
 

@@ -185,6 +185,10 @@ Each execution backend selects its own orchestration identity. This is an implem
 
 The rest of the platform must never assume a particular orchestration user. Scripts executed via `platform.sh run` run as the backend's orchestration user.
 
+Maintenance scripts are passed to a Multipass guest on stdin and executed with `bash -s`. Do not rewrite that as `sudo -u ferry bash -c "…"`: Multipass re-splits the argument, the quoting is lost, and everything after the first `&&` or `;` runs in the Multipass shell as root. That is how backup archives and their key once ended up root-owned while the documentation claimed otherwise.
+
+State written by the maintenance user must be provisioned for it: `bootstrap.sh` creates `/var/backups/ferry` owned by that account.
+
 ## Configuration ownership (`scripts/init-config.sh`)
 
 `init-config.sh` owns application configuration:

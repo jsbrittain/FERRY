@@ -101,9 +101,10 @@ a plaintext backup: a plaintext archive contains the database, the application
 | Key | `~/.config/ferry/backup.agekey` | `~/.config/ferry/backup.passphrase` |
 
 The key is generated automatically on the first backup and printed once. The
-path is the home directory of the account that runs the maintenance script;
-override it with `BACKUP_KEY_FILE`, `BACKUP_PASSPHRASE_FILE`, or
-`FERRY_BACKUP_CREDENTIAL_DIR`.
+path is the home directory of the account that runs the maintenance script —
+`ferry` on the VM targets, since `make backup` delegates through
+`scripts/platform.sh`. Override it with `BACKUP_KEY_FILE`,
+`BACKUP_PASSPHRASE_FILE`, or `FERRY_BACKUP_CREDENTIAL_DIR`.
 
 > **The key is not part of the backup.** It is written outside both the archive
 > and `/var/backups/ferry`, precisely because the archive contains `.env`.
