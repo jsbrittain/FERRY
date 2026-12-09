@@ -42,7 +42,7 @@ if [ -z "${EXECUTION_EMULATION_ENABLED:-}" ] && [ -f "$FERRY_HOME/.env" ]; then
   ENV_EMULATION="$(sed -n 's/^EXECUTION_EMULATION_ENABLED=//p' "$FERRY_HOME/.env" | tail -1)"
   [ -n "$ENV_EMULATION" ] && EMULATION_ENABLED="$ENV_EMULATION"
 fi
-if [ "${EMULATION_ENABLED,,}" != "false" ]; then
+if [ "$(printf '%s' "$EMULATION_ENABLED" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
   KERNEL_BASE="$(uname -r | cut -d- -f1)"
   if [ "$(printf '%s\n%s\n' "$KERNEL_BASE" "6.7" | sort -V | head -1)" != "6.7" ]; then
     echo "  [FAIL] Emulation: kernel $(uname -r) lacks Sysbox binfmt namespacing (needs 6.7+)"
@@ -85,7 +85,7 @@ if [ -f "$FERRY_HOME/.env" ]; then
   ENV_SCRATCH="$(sed -n 's/^EXECUTION_SCRATCH_ENABLED=//p' "$FERRY_HOME/.env" | tail -1)"
   [ -n "$ENV_SCRATCH" ] && SCRATCH_ENABLED="$ENV_SCRATCH"
 fi
-if [ "${SCRATCH_ENABLED,,}" != "false" ]; then
+if [ "$(printf '%s' "$SCRATCH_ENABLED" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
   if systemctl is-active --quiet ferry-storage && [ -S /run/ferry/storage.sock ]; then
     echo "  [PASS] Scratch provisioner"
   else
