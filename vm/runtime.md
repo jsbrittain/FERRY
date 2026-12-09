@@ -50,6 +50,8 @@ Only these must be installed on the host:
 - Sysbox container runtime
 - XFS utilities (`xfsprogs`) and Python 3
 - a quota-enabled XFS scratch filesystem
+- OpenSSL (backup encryption; `age` is preferred when installed, but not
+  required — see the backup and recovery guide)
 
 The platform installer provides Sysbox and the scratch provisioner, but both
 remain host-level dependencies. The scratch provisioner is a small root-owned

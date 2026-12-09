@@ -44,8 +44,8 @@ scripts/
   bootstrap.sh      Platform bootstrap (build, start, health)
   install.sh        Full system installation
   upgrade.sh        Application upgrade
-  backup.sh         Database backup
-  restore.sh        Restore from backup
+  backup.sh         Database and data backup (encrypted at rest)
+  restore.sh        Restore from backup (decrypt, verify, overwrite)
   healthcheck.sh    Service health verification
   platform.sh       Execution-environment abstraction layer
   setup-emulation.sh  QEMU user-mode and binfmt provisioning
@@ -281,6 +281,9 @@ The `PUBLIC_URL_HOST` variable is derived from `FERRY_REACHABLE_URL` at runtime 
   (`execution_mem_limit`, `execution_cpu_limit`, `execution_pids_limit`, `max_output_size_mb`)
 - All archives (bundle uploads, container outputs) are treated as untrusted:
   symlinks rejected, path traversal blocked, decompression size limited
+- Backups are encrypted at rest (`age`, falling back to `openssl`) and the key
+  is never stored with the archive; the archive contains `.env` and the database
+  dump, so a key stored beside it would protect nothing
 - Foreign-architecture execution is host-configurable and enabled by default:
   native images are preferred; `linux/amd64` images may run under QEMU. The
   workflow entrypoint probes the host's inner-daemon support and, when needed,
