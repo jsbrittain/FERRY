@@ -794,3 +794,37 @@ class TestPipelinePlatformConflict:
         )
         assert error is None
         assert warning is None
+
+
+class TestEmulationNote:
+    @staticmethod
+    def _specs(*pairs):
+        return [(ref, platform, [platform], [platform]) for ref, platform in pairs]
+
+    def test_silent_when_everything_is_native(self):
+        from app.builders.nextflow import emulation_note
+
+        assert (
+            emulation_note(self._specs(("repo/a:1", "linux/arm64")), "linux/arm64")
+            is None
+        )
+
+    def test_names_the_emulated_platforms(self):
+        from app.builders.nextflow import emulation_note
+
+        note = emulation_note(
+            self._specs(("repo/a:1", "linux/arm64"), ("repo/b:1", "linux/amd64")),
+            "linux/arm64",
+        )
+        assert "linux/amd64" in note
+        assert "linux/arm64" not in note
+        assert "slower than native" in note
+
+    def test_deduplicates_the_platform_list(self):
+        from app.builders.nextflow import emulation_note
+
+        note = emulation_note(
+            self._specs(("repo/a:1", "linux/amd64"), ("repo/b:1", "linux/amd64")),
+            "linux/arm64",
+        )
+        assert note.count("linux/amd64") == 1

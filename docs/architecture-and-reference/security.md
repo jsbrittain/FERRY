@@ -270,6 +270,31 @@ receive the host Docker socket. The outer workflow container retains
 later for namespaced `binfmt_misc`; `setup-emulation.sh` fails fast on older
 kernels.
 
+### Emulation cost
+
+Emulation is transparent when it works and easy to underestimate when it is slow.
+Measured on an arm64 Multipass guest with QEMU user-mode, hashing 400 MB inside a
+container:
+
+| | Start-up | 400 MB SHA-256 |
+|---|---|---|
+| native (`linux/arm64`) | 180 ms | 421 ms |
+| emulated (`linux/amd64`) | 211 ms | 2044 ms |
+
+Subtracting start-up, that is roughly **7.6× the CPU time**. The ratio is worst
+for CPU-bound work; I/O-bound phases and package installation are closer to
+native, and a job that starts quickly can still spend most of its time emulated.
+
+Practical consequences:
+
+- Prefer an image with a native variant. Leave `platforms:` unset and resolution
+  picks native whenever the image publishes it.
+- When a bundle must run emulated, expect runtimes several times longer than the
+  same analysis natively, and treat the execution timeout accordingly. The
+  timeout is per execution and is not scaled by platform.
+- The build log states how many image platforms will run under emulation, so the
+  cost is visible before approval rather than during the first execution.
+
 The platform and digest of every resolved task image are recorded on the
 execution image, included in the `execution.started` audit event, and written to
 `execution_metadata.json` in released output packages.

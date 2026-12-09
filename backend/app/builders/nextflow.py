@@ -149,6 +149,32 @@ PROBE_IMAGE = "amd64/busybox:1.36"
 PROBE_TAG = "ferry/emulation-probe:local"
 
 
+def emulation_note(
+    specs: list[tuple[str, str, list[str], list[str] | None]], native: str
+) -> str | None:
+    """Build-log note when any declared image will run under emulation.
+
+    Emulation is transparent when it works and easy to underestimate when it is
+    slow, so the cost is stated where the researcher reads the build result.
+    """
+    native = normalize_platform(native)
+    emulated = sorted(
+        {
+            normalize_platform(selected)
+            for _, selected, _, _ in specs
+            if normalize_platform(selected) != native
+        }
+    )
+    if not emulated:
+        return None
+    return (
+        f"[build] image platform(s) running under emulation: "
+        f"{', '.join(emulated)}. CPU-bound tasks are typically several times "
+        f"slower than native; see the execution-environment guide before "
+        f"sizing a run."
+    )
+
+
 def _split_ref(ref: str) -> tuple[str, str]:
     """Split an image reference into (repository, tag-or-digest)."""
     if "@" in ref:
@@ -292,6 +318,11 @@ class NextflowBuilder(EnvironmentBuilder):
             "[build] resolved platforms: "
             + ", ".join(f"{ref}={selected}" for ref, selected, _, _ in specs)
         )
+
+        native_platform_value = normalize_platform(native)
+        note = emulation_note(specs, native_platform_value)
+        if note:
+            log_lines.append(note)
 
         conflict, warning = self._check_platform_conflicts(bundle_path, manifest, specs)
         if warning:
