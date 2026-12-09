@@ -45,6 +45,8 @@ Key areas:
 - Audit event recording and query
 - Terms governance (publish, accept, enforce)
 - Build-on-submit, static checks and return-to-draft
+- Alembic upgrade consistency against model metadata (temporary database,
+  including server-default comparison)
 
 Integration tests require PostgreSQL + Redis running on localhost with the `ferry_test` database created:
 

@@ -25,4 +25,6 @@ class PlatformSetting(Base):
         Enum(SettingKey, name="platform_setting_key", values_callable=enum_values),
         primary_key=True,
     )
-    value: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    value: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=""
+    )

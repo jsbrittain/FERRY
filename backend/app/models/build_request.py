@@ -37,7 +37,9 @@ class BuildRequest(Base):
     )
     dependency_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     builder_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=3600)
+    timeout_seconds: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3600, server_default="3600"
+    )
     status: Mapped[BuildRequestStatus] = mapped_column(
         Enum(
             BuildRequestStatus,

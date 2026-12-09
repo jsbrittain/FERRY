@@ -99,8 +99,11 @@ model:
 3. Apply: `alembic upgrade head`
 4. Verify with tests
 
-During active development, the migration chain is periodically squashed. See
-AGENTS.md for the current policy.
+During active development, the migration chain is periodically squashed. The
+current development baseline is `baseline_2026_12`. Databases created before
+that squash must be recreated with `make dev-drop-db`; the application will not
+silently upgrade across a removed development revision. See AGENTS.md for the
+current policy.
 
 ## Resetting
 

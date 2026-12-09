@@ -527,13 +527,17 @@ Alembic is the single authoritative mechanism for database schema management.
 **Migration workflow:**
 
 - **SQLAlchemy models remain the source of truth** — models define the schema, Alembic generates migrations from them.
-- The initial migration (`alembic/versions/`) represents the current schema and was generated from model metadata with schema comparison verification against the prior migration chain.
+- The baseline migration (`alembic/versions/`) represents the current schema and was generated from model metadata with schema comparison verification against the prior migration chain.
 - All future schema changes require a new Alembic migration, never manual DDL or `create_all()`.
 
-> **Migration history reset (Milestone 24.4):** The development migration chain was
-> squashed to a single baseline. Existing local development databases created
-> before this squash must be recreated. Run `make dev-drop-db` or `make install` to
-> initialise a fresh database using the new baseline.
+> **Migration history reset (Stage 4, December 2026):** The development migration
+> chain was squashed to the single `baseline_2026_12` revision. Existing local
+> development databases created before this squash must be recreated. Run
+> `make dev-drop-db` or `make install` to initialise a fresh database using the
+> new baseline. The baseline was generated from the SQLAlchemy model metadata and
+> verified against the previous chain; it preserves the intended server defaults,
+> removes the obsolete validation enum values/capability, and drops a duplicate
+> AI-review foreign key/index from the development history.
 
 **Developer workflow for schema changes:**
 
