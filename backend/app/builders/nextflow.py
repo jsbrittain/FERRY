@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import shlex
 import time
 import uuid
 from pathlib import Path
@@ -57,13 +56,26 @@ BUILD_LOG_CONFIG = LogConfig(
 # architecture Docker actually produced. `docker pull --platform` is not a
 # guarantee: a registry with a single manifest can return that manifest for any
 # requested platform, so the post-pull inspection is the source of truth.
-BUILD_SCRIPT = """set -e
+BUILD_SCRIPT = """set -eo pipefail
 mkdir -p /opt/ferry
-while IFS='|' read -r img platform allowed; do
+while IFS='|' read -r img platform allowed known; do
     [ -z "$img" ] && continue
     echo "== pull $img ($platform)"
     docker pull --platform "$platform" "$img"
     resolved=$(docker image inspect "$img" --format '{{.Os}}/{{.Architecture}}')
+    if [ -z "$resolved" ] || [ "$resolved" = "/" ]; then
+        # Docker's containerd image store keeps a multi-platform tag as an OCI
+        # index, and `docker image inspect` reports no platform for it. When the
+        # registry already published the platform list, the requested platform
+        # is the platform that will run, so record that. Without registry
+        # metadata (a single-manifest image) an empty result is unverifiable.
+        if [ "$known" = "1" ]; then
+            resolved="$platform"
+        else
+            echo "FERRY_PLATFORM_UNVERIFIABLE|$img|$platform"
+            exit 1
+        fi
+    fi
     case " $allowed " in
         *" $resolved "*) ;;
         *)
@@ -84,13 +96,34 @@ if [ "__HELPER__" = "1" ]; then
     docker pull --platform linux/amd64 __PROBE_IMAGE__
     docker tag __PROBE_IMAGE__ __PROBE_TAG__
 fi
-echo "== saving task image tarball"
+# Each image is saved separately, scoped to the platform it will run at. A
+# single `docker save` cannot do this: its --platform filter applies to every
+# image, and saving a multi-platform tag without it fails because the index
+# references blobs for platforms that were never pulled.
+echo "== saving task image tarballs"
+mkdir -p /opt/ferry/image-tars
+n=0
+save_image() {
+    n=$((n + 1))
+    if [ -n "${2:-}" ]; then
+        docker save --platform "$2" -o "/opt/ferry/image-tars/$n.tar" "$1"
+    else
+        docker save -o "/opt/ferry/image-tars/$n.tar" "$1"
+    fi
+}
+while IFS='|' read -r img platform allowed known; do
+    [ -z "$img" ] && continue
+    save_image "$img" "$platform"
+done <<'FERRY_IMAGE_SPECS'
+__SPECS__
+FERRY_IMAGE_SPECS
 if [ "__HELPER__" = "1" ]; then
-    docker save __IMAGES__ __HELPER_TAG__ __PROBE_TAG__ \
-        | gzip -1 > /opt/ferry/images.tar.gz
-else
-    docker save __IMAGES__ | gzip -1 > /opt/ferry/images.tar.gz
+    # The helper is pulled for the host's own platform; the probe is amd64-only.
+    save_image __HELPER_TAG__ ""
+    save_image __PROBE_TAG__ linux/amd64
 fi
+tar czf /opt/ferry/images.tar.gz -C /opt/ferry/image-tars .
+rm -rf /opt/ferry/image-tars
 echo "== stopping inner daemon for a consistent commit"
 pkill -TERM dockerd || true
 i=0
@@ -151,11 +184,14 @@ class NextflowBuilder(EnvironmentBuilder):
         # execution images are not reused with a stale runtime layout.
         payload = {
             "images": sorted(manifest.images),
+            # Per-image pins change which platform each image is preloaded at,
+            # so they are part of the content key.
+            "platforms": sorted(manifest.platforms.items()),
             "platform": manifest.platform,
             "native": native_platform(),
             "emulation_enabled": settings.execution_emulation_enabled,
             "emulated_platform": emulated_platform(),
-            "pack_version": 6,
+            "pack_version": 9,
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -219,7 +255,7 @@ class NextflowBuilder(EnvironmentBuilder):
 
         native = self._host_platform(client)
         specs, error = self._resolve_image_platforms(
-            client, manifest.images, manifest.platform, native
+            client, manifest.images, manifest.platform, native, manifest.platforms
         )
         if error is not None:
             log_lines.append(f"[build] platform resolution failed: {error}")
@@ -233,8 +269,12 @@ class NextflowBuilder(EnvironmentBuilder):
             and settings.execution_emulation_enabled
         )
         spec_text = "\n".join(
-            f"{ref}|{selected}|{' '.join(allowed)}"
-            for ref, selected, allowed, _ in specs
+            # known=1 when the registry published a platform list, so the
+            # container script can trust the requested platform if the daemon
+            # keeps the tag as an index and reports no platform of its own.
+            f"{ref}|{selected}|{' '.join(allowed)}|"
+            f"{'1' if platforms is not None else '0'}"
+            for ref, selected, allowed, platforms in specs
         )
         log_lines.append(
             "[build] resolved platforms: "
@@ -243,10 +283,7 @@ class NextflowBuilder(EnvironmentBuilder):
 
         try:
             script = (
-                BUILD_SCRIPT.replace(
-                    "__IMAGES__", " ".join(shlex.quote(ref) for ref in manifest.images)
-                )
-                .replace("__SPECS__", spec_text)
+                BUILD_SCRIPT.replace("__SPECS__", spec_text)
                 .replace("__HELPER__", "1" if helper_needed else "0")
                 .replace("__HELPER_IMAGE__", HELPER_IMAGE)
                 .replace("__HELPER_TAG__", HELPER_TAG)
@@ -368,9 +405,11 @@ class NextflowBuilder(EnvironmentBuilder):
         images: list[str],
         requested: str,
         native: str,
+        overrides: dict[str, str] | None = None,
     ) -> tuple[list[tuple[str, str, list[str], list[str] | None]], str | None]:
         native = normalize_platform(native)
         requested = requested.strip().lower()
+        overrides = overrides or {}
         allowed = allowed_platforms(native)
         specs: list[tuple[str, str, list[str], list[str] | None]] = []
 
@@ -380,7 +419,12 @@ class NextflowBuilder(EnvironmentBuilder):
             except DockerException as e:
                 return [], f"could not inspect image {ref!r}: {e}"
 
-            candidates = candidate_platforms(native, requested)
+            # A per-image pin outranks the manifest-wide setting for that image.
+            # That is what lets one pipeline declare a native multi-arch image
+            # and an amd64-only image without a pipeline-wide decision.
+            pinned = overrides.get(ref)
+            requested_for_image = pinned or requested
+            candidates = candidate_platforms(native, requested_for_image)
             if platforms is not None:
                 selected = next(
                     (candidate for candidate in candidates if candidate in platforms),
@@ -388,6 +432,12 @@ class NextflowBuilder(EnvironmentBuilder):
                 )
                 if selected is None:
                     available = ", ".join(platforms)
+                    if pinned:
+                        return (
+                            [],
+                            f"image {ref!r} is pinned to {pinned} in ferry.yml, but "
+                            f"the registry publishes: {available}.",
+                        )
                     return (
                         [],
                         f"image {ref!r} has no platform in the allowed set "
@@ -399,13 +449,21 @@ class NextflowBuilder(EnvironmentBuilder):
                 selected = candidates[0]
 
             if selected not in allowed:
+                if pinned:
+                    return (
+                        [],
+                        f"image {ref!r} is pinned to {selected} in ferry.yml, which "
+                        f"this host does not permit ({', '.join(allowed)}). Enable "
+                        f"emulation (EXECUTION_EMULATION_ENABLED=true) or pin a "
+                        f"platform the host can run.",
+                    )
                 return (
                     [],
                     f"image {ref!r} resolves to {selected}, which is not available "
                     f"under this host's platform policy ({', '.join(allowed)}).",
                 )
 
-            image_allowed = allowed if requested == "auto" else [selected]
+            image_allowed = allowed if requested_for_image == "auto" else [selected]
             specs.append((ref, selected, image_allowed, platforms))
 
         return specs, None
@@ -423,6 +481,16 @@ class NextflowBuilder(EnvironmentBuilder):
             elif line.startswith("FERRY_IMAGE_DIGEST|"):
                 _, ref, digest = line.split("|", 2)
                 digests[ref] = digest
+            elif line.startswith("FERRY_PLATFORM_UNVERIFIABLE|"):
+                _, ref, requested = line.split("|", 2)
+                return (
+                    platforms,
+                    digests,
+                    f"could not verify the platform of {ref!r}: the registry "
+                    f"publishes no platform list, and the daemon reported none "
+                    f"after pulling {requested}. Pin the image by digest, or "
+                    f"remove it from ferry.yml if it is not needed.",
+                )
 
         missing = [ref for ref in images if ref not in platforms]
         if missing:

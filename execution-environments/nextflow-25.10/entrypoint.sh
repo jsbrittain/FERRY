@@ -22,11 +22,20 @@ if ! docker info >/dev/null 2>&1; then
     exit 1
 fi
 
-# Task images are built into this image as a compressed tarball. Load them into
-# the quota-backed inner data root before the workflow starts.
+# Task images are built into this image as archives, one per image, because a
+# multi-platform tag cannot be saved in a single archive when only one of its
+# platforms was pulled. Load them into the quota-backed inner data root before
+# the workflow starts.
 if [ -f /opt/ferry/images.tar.gz ]; then
     echo "ferry: loading preloaded task images" >&2
-    docker load -i /opt/ferry/images.tar.gz
+    # The container rootfs is read-only; unpack into tmpfs.
+    mkdir -p /tmp/ferry-images
+    tar xzf /opt/ferry/images.tar.gz -C /tmp/ferry-images
+    for img_tar in /tmp/ferry-images/*.tar; do
+        [ -e "$img_tar" ] || continue
+        docker load -i "$img_tar"
+    done
+    rm -rf /tmp/ferry-images
 fi
 
 # Foreign-architecture tasks need a binfmt handler inside this Sysbox

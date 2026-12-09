@@ -273,3 +273,21 @@ kernels.
 The platform and digest of every resolved task image are recorded on the
 execution image, included in the `execution.started` audit event, and written to
 `execution_metadata.json` in released output packages.
+
+Resolution is per image, not per pipeline. A bundle may pin an individual image
+to a platform in `ferry.yml`:
+
+```yaml
+images:
+  - ubuntu:24.04
+  - amd64/debian:bookworm-slim
+
+platforms:
+  ubuntu:24.04: linux/amd64
+```
+
+The precedence is per-image pin, then the manifest-wide `platform` key, then
+`auto`. A pin outside the host's allowed set is a build error naming
+`EXECUTION_EMULATION_ENABLED`, because the alternative is a container that
+cannot start. Pins participate in the execution-image cache key, so changing a
+pin rebuilds rather than reusing an image resolved under the old policy.

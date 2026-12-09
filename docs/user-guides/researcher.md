@@ -82,6 +82,44 @@ takes precedence over the runtime's pinned version.
 Empty files are valid bundle content: they can be uploaded individually as well
 as inside a ZIP.
 
+#### Declaring container images for a Nextflow workflow
+
+A Nextflow bundle must declare every container image its tasks use. The platform
+preloads exactly those images, so an undeclared image fails instead of being
+pulled at execution time:
+
+```yaml
+images:
+  - ubuntu:24.04
+  - amd64/debian:bookworm-slim
+```
+
+Each image is resolved to a platform independently: the host-native variant when
+the image publishes one, otherwise the platform the host emulates. You do not
+usually need to say anything about platforms. If an image must run under a
+particular architecture — for example to match a pipeline that hard-codes one —
+pin it per image:
+
+```yaml
+images:
+  - ubuntu:24.04
+  - amd64/debian:bookworm-slim
+
+platforms:
+  ubuntu:24.04: linux/amd64
+```
+
+A pin makes the platform part of the artefact a reviewer approves, and it is
+recorded in the released `execution_metadata.json`. Pinning an image to a
+platform the host cannot run fails the build with a message naming the setting
+to change.
+
+If your `nextflow.config` sets a platform itself (for example
+`containerPlatform = 'linux/amd64'`), the build rejects the bundle when that
+contradicts how an unpinned image resolved — the pipeline would otherwise ask
+the inner daemon for an image variant that was never preloaded. Either remove
+the directive or pin the image in `ferry.yml`.
+
 ### Declaring data resources
 
 1. In the bundle workspace, open the **Resources** section.
