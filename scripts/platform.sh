@@ -35,6 +35,45 @@ _q() {
     printf '%q ' "$@"
 }
 
+# _run_script <shell-command-string>
+#   Execute a maintenance script on the platform host, as that backend's
+#   orchestration user.
+#
+#   Multipass cannot carry the command as a quoted `bash -c` argument: the
+#   argument is re-split, the quoted string loses its grouping, and everything
+#   after the first `&&` or `;` runs in the multipass shell, which is root. So
+#   the script is sent on stdin to `bash -s` instead. stdin is not otherwise
+#   used by these scripts, and `_run` keeps the shared path for compose, where
+#   stdin must pass through to `docker compose exec`.
+_run_script() {
+    local script="$1"
+    case "$FERRY_TARGET" in
+        native)
+            cd "$REPO_ROOT" && bash -c "$script"
+            ;;
+        orbstack)
+            VM_DIR="${FERRY_VM_DIR:-/opt/ferry}"
+            ssh -q root@ferry@orb "cd $VM_DIR && $script"
+            ;;
+        multipass)
+            VM_DIR="${FERRY_VM_DIR:-/opt/ferry}"
+            FERRY_VM="${FERRY_VM:-ferry}"
+            printf 'cd %s\n%s\n' "$VM_DIR" "$script" \
+                | multipass exec "$FERRY_VM" -- sudo -u ferry bash -s
+            ;;
+        remote)
+            local host="${FERRY_HOST:?FERRY_HOST not set}"
+            local user="${FERRY_USER:-ferry}"
+            local dir="${FERRY_DIR:-/opt/ferry}"
+            ssh -q "$user@$host" "cd $dir && $script"
+            ;;
+        *)
+            echo "Unknown FERRY_TARGET: $FERRY_TARGET" >&2
+            exit 1
+            ;;
+    esac
+}
+
 # _run <shell-command-string>
 #   Execute an arbitrary shell command on the platform host.
 _run() {
@@ -158,7 +197,7 @@ case "${1:-help}" in
 
     run)
         shift
-        _run "bash $*"
+        _run_script "bash $*"
         ;;
 
     cp)

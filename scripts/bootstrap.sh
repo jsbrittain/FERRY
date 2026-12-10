@@ -211,6 +211,22 @@ done
 ###############################################################################
 mkdir -p /var/lib/ferry/bundles /var/lib/ferry/outputs /var/lib/ferry/releases
 
+# Backup archives are written by the maintenance account, not by root. Create
+# the directory with that ownership so `make backup` works as the orchestration
+# user (scripts/platform.sh run). Hosts without that account (native CI) need
+# nothing: their backups go wherever BACKUP_DIR points.
+BACKUP_OWNER="${FERRY_BACKUP_OWNER:-ferry}"
+if id "$BACKUP_OWNER" >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+        install -d -o "$BACKUP_OWNER" -g "$BACKUP_OWNER" -m 0750 /var/backups/ferry
+    elif sudo -n true 2>/dev/null; then
+        sudo -n install -d -o "$BACKUP_OWNER" -g "$BACKUP_OWNER" -m 0750 /var/backups/ferry
+    else
+        echo "  [WARN] cannot provision /var/backups/ferry for ${BACKUP_OWNER}." >&2
+        echo "         Run: sudo install -d -o ${BACKUP_OWNER} -g ${BACKUP_OWNER} -m 0750 /var/backups/ferry" >&2
+    fi
+fi
+
 ###############################################################################
 # 8. Generate TLS certificates if not present
 #     If mkcert has already generated trusted certificates (via make certs or
