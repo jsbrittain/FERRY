@@ -5,8 +5,9 @@
 # the queue stays reviewable. Major updates arrive individually, because each
 # one needs a decision rather than a merge.
 #
-# Security updates are a repository setting (Settings → Code security), not
-# configuration in this file.
+# Vulnerability alerts and automated security updates are a repository setting
+# (Settings → Code security) and are enabled for this repository. This file
+# governs version updates only.
 
 version: 2
 updates:

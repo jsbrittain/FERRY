@@ -34,6 +34,19 @@ jobs:
         cd backend
         python -m ruff check
 
+    - name: Lint frontend
+      run: |
+        cd frontend
+        npm ci
+        npm run lint
+
+    - name: Audit frontend dependencies
+      # Next 16 removed `next lint`; this keeps the frontend linted and its
+      # dependency tree free of known vulnerabilities. High and critical fail.
+      run: |
+        cd frontend
+        npm audit --audit-level=high
+
     - name: Run unit tests
       run: |
         cd backend

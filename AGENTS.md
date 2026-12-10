@@ -873,7 +873,7 @@ make test         # run tests
 
 **Code quality** (from repo root):
 - `make format` — auto-format code (ruff for Python)
-- `make lint` — static analysis (ruff check; backend only — the frontend has no lint step yet, see #86)
+- `make lint` — static analysis (ruff for the backend; the frontend is linted by ESLint in CI)
 - `make fix` — auto-fix all fixable issues (run this most often)
 
 **Testing** (from repo root):

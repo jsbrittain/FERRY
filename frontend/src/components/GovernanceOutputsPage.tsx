@@ -335,7 +335,9 @@ export default function GovernanceOutputsPage() {
       ) : allSets.length === 0 ? (
         <div className="card empty-state">No output sets registered yet.</div>
       ) : filteredSets.length === 0 ? (
-        <div className="card empty-state">No output sets with status "{statusFilter.replace("_", " ")}".</div>
+        <div className="card empty-state">
+          No output sets with status &quot;{statusFilter.replace("_", " ")}&quot;.
+        </div>
       ) : (
         <div className="card" style={{ padding: 0, overflow: "hidden" }}>
           <table className="table">
