@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -26,13 +26,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const { user } = useAuth();
 
-  const visibleTabs = user !== null
-    ? adminTabs.filter((tab) => user.capabilities.includes(tab.requiredCapability))
-    : [];
+  // Stable identity: a fresh array on every render re-fires the effect below.
+  const visibleTabs = useMemo(
+    () =>
+      user !== null
+        ? adminTabs.filter((tab) =>
+            user.capabilities.includes(tab.requiredCapability),
+          )
+        : [],
+    [user],
+  );
 
+  // `/admin` is itself the default tab, so replacing it with itself is a no-op
+  // that Next 16 treats as a live transition — which swallows the next click.
   useEffect(() => {
-    if (pathname === "/admin" && visibleTabs.length > 0) {
-      router.replace(visibleTabs[0].href);
+    const first = visibleTabs[0];
+    if (pathname === "/admin" && first && first.href !== pathname) {
+      router.replace(first.href);
     }
   }, [pathname, visibleTabs, router]);
 

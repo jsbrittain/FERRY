@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -21,9 +21,16 @@ export default function ReviewLayout({ children }: { children: React.ReactNode }
   const router = useRouter();
   const { user } = useAuth();
 
-  const visibleTabs = user !== null
-    ? reviewTabs.filter((tab) => user.capabilities.includes(tab.requiredCapability))
-    : [];
+  // Stable identity: a fresh array on every render re-fires the effect below.
+  const visibleTabs = useMemo(
+    () =>
+      user !== null
+        ? reviewTabs.filter((tab) =>
+            user.capabilities.includes(tab.requiredCapability),
+          )
+        : [],
+    [user],
+  );
 
   useEffect(() => {
     if (pathname === "/review" && visibleTabs.length > 0) {
