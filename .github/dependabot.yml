@@ -1,0 +1,51 @@
+# Dependabot keeps the things that age silently up to date: GitHub Actions,
+# Python and Node dependencies, and the images the deployment runs.
+#
+# Groups collect minor and patch updates into one pull request per ecosystem so
+# the queue stays reviewable. Major updates arrive individually, because each
+# one needs a decision rather than a merge.
+#
+# Security updates are a repository setting (Settings → Code security), not
+# configuration in this file.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: pip
+    directory: "/backend"
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: "/frontend"
+    schedule:
+      interval: weekly
+    groups:
+      node:
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
+
+  # Images in docker-compose.yml. Caddy is pinned deliberately (the #50 TLS
+  # evidence depends on a known version), so a Caddy bump should be read as a
+  # TLS change, not rubber-stamped.
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 5
