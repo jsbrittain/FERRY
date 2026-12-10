@@ -5,6 +5,16 @@ FERRY_HOME="${FERRY_HOME:-/opt/ferry}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/ferry}"
 COMPOSE_FILE="${FERRY_HOME}/docker-compose.yml"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$FERRY_HOME"
+
+# Docker Compose needs the materialised runtime environment, not just .env:
+# PUBLIC_URL_HOST (derived from the execution context) is what Caddy uses to
+# find its certificate. Bootstrap does this too; omitting it here made the
+# reverse proxy fall back to "localhost" and refuse to start after an upgrade.
+"$SCRIPT_DIR/prepare-env.sh" 2>/dev/null || true
+COMPOSE=(docker compose --env-file ./.env --env-file ./.ferry-compose.env -f "$COMPOSE_FILE")
+
 # Must match scripts/backup.sh: the key is never stored with the archive.
 CREDENTIAL_DIR="${FERRY_BACKUP_CREDENTIAL_DIR:-${HOME:-/root}/.config/ferry}"
 AGE_KEY_FILE="${BACKUP_KEY_FILE:-${CREDENTIAL_DIR}/backup.agekey}"
@@ -186,7 +196,7 @@ fi
 
 # Stop services
 echo "Stopping services..."
-docker compose -f "$COMPOSE_FILE" down
+"${COMPOSE[@]}" down
 
 # Restore environment config
 if [ -f "${EXTRACTED_DIR}/.env" ]; then
@@ -197,17 +207,17 @@ fi
 
 # Start database only for restore
 echo "Starting database..."
-docker compose -f "$COMPOSE_FILE" up -d postgres
+"${COMPOSE[@]}" up -d postgres
 
 # Wait for database
 echo "Waiting for PostgreSQL..."
-until docker compose -f "$COMPOSE_FILE" exec -T postgres pg_isready -U ferry 2>/dev/null; do
+until "${COMPOSE[@]}" exec -T postgres pg_isready -U ferry 2>/dev/null; do
   sleep 2
 done
 
 # Restore database
 echo "Restoring PostgreSQL..."
-docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U ferry < "${EXTRACTED_DIR}/postgres.sql"
+"${COMPOSE[@]}" exec -T postgres psql -U ferry < "${EXTRACTED_DIR}/postgres.sql"
 
 # Restore data volumes
 if [ -f "${EXTRACTED_DIR}/data.tar.gz" ]; then
@@ -217,11 +227,11 @@ fi
 
 # Start all services
 echo "Starting all services..."
-docker compose -f "$COMPOSE_FILE" up -d
+"${COMPOSE[@]}" up -d
 
 # Run migrations
 echo "Running database migrations..."
-docker compose -f "$COMPOSE_FILE" exec -T backend alembic upgrade head
+"${COMPOSE[@]}" exec -T backend alembic upgrade head
 
 # Health check
 echo "Running health checks..."

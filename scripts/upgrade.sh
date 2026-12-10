@@ -4,6 +4,16 @@ set -euo pipefail
 FERRY_HOME="${FERRY_HOME:-/opt/ferry}"
 COMPOSE_FILE="${FERRY_HOME}/docker-compose.yml"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$FERRY_HOME"
+
+# Docker Compose needs the materialised runtime environment, not just .env:
+# PUBLIC_URL_HOST (derived from the execution context) is what Caddy uses to
+# find its certificate. Bootstrap does this too; omitting it here made the
+# reverse proxy fall back to "localhost" and refuse to start after an upgrade.
+"$SCRIPT_DIR/prepare-env.sh" 2>/dev/null || true
+COMPOSE=(docker compose --env-file ./.env --env-file ./.ferry-compose.env -f "$COMPOSE_FILE")
+
 # Parse --no-backup flag
 SKIP_BACKUP=false
 while [ $# -gt 0 ]; do
@@ -98,7 +108,7 @@ fi
 
 # Rebuild application images
 echo "Rebuilding application images..."
-docker compose -f "$COMPOSE_FILE" build
+"${COMPOSE[@]}" build
 
 # Rebuild analysis container images
 echo "Rebuilding analysis container images..."
@@ -110,17 +120,17 @@ done
 
 # Restart services
 echo "Restarting services..."
-docker compose -f "$COMPOSE_FILE" up -d
+"${COMPOSE[@]}" up -d
 
 # Wait for database
 echo "Waiting for PostgreSQL..."
-until docker compose -f "$COMPOSE_FILE" exec -T postgres pg_isready -U ferry 2>/dev/null; do
+until "${COMPOSE[@]}" exec -T postgres pg_isready -U ferry 2>/dev/null; do
   sleep 2
 done
 
 # Run migrations
 echo "Running database migrations..."
-docker compose -f "$COMPOSE_FILE" exec -T backend alembic upgrade head
+"${COMPOSE[@]}" exec -T backend alembic upgrade head
 
 # Health check
 echo "Running health checks..."
