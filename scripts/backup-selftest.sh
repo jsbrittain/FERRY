@@ -108,15 +108,31 @@ check_archive() {
     -e POSTGRES_PASSWORD=selftest -e POSTGRES_DB=postgres \
     postgres:16-alpine >/dev/null
 
-  local i
+  # pg_isready answers during the temporary server initdb runs, so a real query
+  # is the only reliable readiness signal.
+  local i ready=0
   for i in $(seq 1 60); do
-    docker exec "$PG_CONTAINER" pg_isready -U postgres >/dev/null 2>&1 && break
-    [ "$i" -eq 60 ] && fail "scratch PostgreSQL did not become ready"
+    if docker exec "$PG_CONTAINER" psql -U postgres -tAc 'select 1' >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
     sleep 1
   done
+  [ "$ready" -eq 1 ] || fail "scratch PostgreSQL did not become ready"
 
-  docker exec -i "$PG_CONTAINER" psql -U postgres -q < "$drop_file" >/dev/null 2>&1 \
-    || fail "the dump did not restore into a clean database"
+  local restore_out="$WORK/restore.log" attempt
+  for attempt in 1 2 3; do
+    if docker exec -i "$PG_CONTAINER" psql -U postgres -q < "$drop_file" >"$restore_out" 2>&1; then
+      break
+    fi
+    # A container that has just restarted can refuse the first connection.
+    [ "$attempt" -eq 3 ] && {
+      echo "--- restore output ---" >&2
+      tail -20 "$restore_out" >&2
+      fail "the dump did not restore into a clean database"
+    }
+    sleep 3
+  done
 
   local users revision
   users="$(docker exec "$PG_CONTAINER" psql -U postgres -d ferry -tAc 'select count(*) from users' 2>/dev/null || echo 0)"
