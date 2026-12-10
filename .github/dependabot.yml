@@ -36,6 +36,23 @@ updates:
     groups:
       node:
         update-types: ["minor", "patch"]
+    # The frontend framework upgrades are a migration, not a version bump:
+    # they must move together and in order (see #81). Left unignored, the bot
+    # re-proposes each major every week, and the proposals contradict each
+    # other because they are only valid in sequence.
+    ignore:
+      - dependency-name: "next"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   # Images in docker-compose.yml. Caddy is pinned deliberately (the #50 TLS
