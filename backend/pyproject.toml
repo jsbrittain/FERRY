@@ -10,7 +10,7 @@ dependencies = [
     # FastAPI handles the newer signature.
     "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.32",
-    "sqlalchemy>=2.0,<2.1",
+    "sqlalchemy>=2.0,<2.2",
     "alembic>=1.14",
     "psycopg2-binary>=2.9",
     "pydantic-settings>=2.6",
