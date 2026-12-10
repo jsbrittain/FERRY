@@ -61,8 +61,18 @@ def upsert_environment(db: Session, entry: dict) -> ExecutionEnvironment:
         existing.runtime = entry["runtime"]
         existing.description = entry.get("description", "")
         existing.status = entry.get("status", "active")
-        existing.image_reference = entry.get("image_reference", "")
-        existing.runtime_digest = entry.get("runtime_digest", "")
+
+        # A manifest describes what should be built, not what was built, so it
+        # usually carries no digest. The worker records the digest from the
+        # image itself; an absent manifest value must not erase it.
+        reference = entry.get("image_reference", "")
+        if reference != existing.image_reference:
+            # The recorded digest belongs to the previous image.
+            existing.runtime_digest = ""
+        existing.image_reference = reference
+        if entry.get("runtime_digest"):
+            existing.runtime_digest = entry["runtime_digest"]
+
         existing.definition_path = entry.get("definition_path")
         return existing
 

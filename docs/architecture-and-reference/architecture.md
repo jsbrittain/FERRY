@@ -1380,7 +1380,7 @@ Cache lookup: (execution_environment_id, dependency_hash)
 | Model | Role |
 |-------|------|
 | `BuildRequest` | Work item. Status: PENDING → BUILDING → COMPLETED / FAILED. |
-| `ExecutionImage` | Cached artefact. Keyed by `(execution_environment_id, dependency_hash)`. |
+| `ExecutionImage` | Cached artefact. Keyed by `(execution_environment_id, dependency_hash)`, which includes the runtime image digest recorded from the image ID — not just its tag, which `bootstrap.sh` can rebuild in place. |
 
 ### Provenance
 
