@@ -1017,12 +1017,15 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
     executor = DockerExecutor(mount_remap=mount_remap)
 
     scratch_path = None
+    scratch_gid = None
     if settings.execution_scratch_enabled:
         try:
-            scratch_path = ScratchClient().allocate(
+            allocation = ScratchClient().allocate(
                 str(request.id),
                 request.disk_limit_mb or settings.execution_disk_limit_mb,
             )
+            scratch_path = allocation.path
+            scratch_gid = allocation.gid
         except ScratchError as e:
             exec_end = _timestamp()
             request.log = f"{preamble}\n[{exec_end}] EXECUTION FAILED: {e}"
@@ -1059,6 +1062,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             pids_limit=profile.pids_limit,
             cancel_check=cancel_check,
             scratch_dir=scratch_path,
+            group_id=scratch_gid,
             workflow=profile.workflow,
             emulation_platform=emulation_platform,
         )

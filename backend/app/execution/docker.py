@@ -103,6 +103,7 @@ class DockerExecutor(Executor):
         user: str | None = None,
         pids_limit: int | None = None,
         scratch_dir: Path | None = None,
+        group_id: int | None = None,
         workflow: bool = False,
         emulation_platform: str | None = None,
     ) -> ExecutionResult:
@@ -140,11 +141,18 @@ class DockerExecutor(Executor):
         bind_rootfs = scratch_root is not None
         tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}
         if scratch_root is not None:
+            # The host provisioner creates these with the job's group and mode
+            # 0770. The worker is not in that group, so it cannot create them
+            # itself — a missing directory means the provisioner is out of date.
             work_dir = scratch_root / "work"
             scratch_output = scratch_root / "output"
             for directory in (work_dir, scratch_output):
-                directory.mkdir(parents=True, exist_ok=True)
-                directory.chmod(0o777)
+                if not directory.is_dir():
+                    raise RuntimeError(
+                        f"scratch directory {directory} is missing; the host "
+                        "scratch provisioner creates it (restart it with "
+                        "scripts/setup-storage.sh)"
+                    )
             volume_bindings[str(analysis_dir.resolve())] = {
                 "bind": ANALYSIS_TARGET,
                 "mode": "ro",
@@ -156,8 +164,12 @@ class DockerExecutor(Executor):
             }
             if workflow:
                 docker_data = scratch_root / "docker"
-                docker_data.mkdir(parents=True, exist_ok=True)
-                docker_data.chmod(0o777)
+                if not docker_data.is_dir():
+                    raise RuntimeError(
+                        f"scratch directory {docker_data} is missing; the host "
+                        "scratch provisioner creates it (restart it with "
+                        "scripts/setup-storage.sh)"
+                    )
                 volume_bindings[str(docker_data.resolve())] = {
                     "bind": "/var/lib/docker",
                     "mode": "rw",
@@ -186,6 +198,10 @@ class DockerExecutor(Executor):
         create_kwargs = {}
         if runtime:
             create_kwargs["runtime"] = runtime
+        if group_id is not None:
+            # The job's scratch is group-owned; this is how the container gets
+            # access without world permissions.
+            create_kwargs["group_add"] = [str(group_id)]
 
         container = self._client.containers.create(
             image,

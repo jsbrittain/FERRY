@@ -1,8 +1,17 @@
 import json
 import socket
+from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.config import settings
+
+
+@dataclass(frozen=True)
+class ScratchAllocation:
+    """A job's scratch directory and the group that may access it."""
+
+    path: Path
+    gid: int | None = None
 
 
 class ScratchError(RuntimeError):
@@ -39,11 +48,14 @@ class ScratchClient:
             raise ScratchError(response.get("error", "scratch operation failed"))
         return response
 
-    def allocate(self, request_id: str, size_mb: int) -> Path:
+    def allocate(self, request_id: str, size_mb: int) -> ScratchAllocation:
         response = self._request(
             {"op": "allocate", "id": request_id, "size_mb": size_mb}
         )
-        return Path(response["path"])
+        return ScratchAllocation(
+            path=Path(response["path"]),
+            gid=response.get("gid"),
+        )
 
     def release(self, request_id: str) -> None:
         self._request({"op": "release", "id": request_id})
