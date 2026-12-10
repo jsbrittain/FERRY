@@ -392,11 +392,21 @@ be added following the same pattern.
 Audit Events record institutional decisions and governance-significant outcomes.
 
 - Immutable and append-only
-- Attributable to an actor (authenticated user or seeded system user)
+- Attributed to an actor (authenticated user or seeded system user)
 - Associated with a Project and a governed resource
 - Accompanied by structured metadata
+- Hash-chained: each row carries its `sequence`, `previous_hash` and
+  `event_hash`, appended under a transaction-scoped advisory lock, so an edited
+  or removed event is detectable
 
-The model and service are defined in `app.models.audit_event` and `app.services.audit_service`.
+A database trigger (`audit_events_no_update_delete`) refuses `UPDATE` and
+`DELETE`; verification is `python -m app.cli verify-audit-chain`, which walks the
+chain and reports the first divergence. The chain detects tampering rather than
+preventing it: a database owner can disable the trigger and recompute the whole
+chain, so checkpoints signed outside the database remain future work.
+
+The model and service are defined in `app.models.audit_event`,
+`app.services.audit_service` and `app.services.audit_chain`.
 
 ### System Actors
 

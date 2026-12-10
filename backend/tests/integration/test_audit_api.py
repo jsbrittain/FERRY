@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from app.models.audit_event import AuditEvent, AuditEventType
+from app.models.audit_event import AuditEventType
 from app.models.project import Project
 from app.services.audit_service import create_audit_event
 
@@ -19,34 +19,36 @@ def project(db_session, admin_user):
 
 
 def _seed_audit_events(db_session, user_id, project_id):
-    events = [
-        AuditEvent(
-            event_type=AuditEventType.PROJECT_CREATED.value,
+    # Through the service, so the events carry their place in the hash chain.
+    for event_type, resource_type, resource_id, metadata in (
+        (
+            AuditEventType.PROJECT_CREATED,
+            "project",
+            project_id,
+            {"project_name": "Test Project"},
+        ),
+        (
+            AuditEventType.BUNDLE_SUBMITTED,
+            "analysis_bundle",
+            uuid.uuid4(),
+            {"bundle_name": "Analysis v1"},
+        ),
+        (
+            AuditEventType.BUNDLE_APPROVED,
+            "analysis_bundle",
+            uuid.uuid4(),
+            {"bundle_name": "Analysis v2"},
+        ),
+    ):
+        create_audit_event(
+            db_session,
+            event_type=event_type,
             actor_id=user_id,
             project_id=project_id,
-            resource_type="project",
-            resource_id=project_id,
-            event_metadata={"project_name": "Test Project"},
-        ),
-        AuditEvent(
-            event_type=AuditEventType.BUNDLE_SUBMITTED.value,
-            actor_id=user_id,
-            project_id=project_id,
-            resource_type="analysis_bundle",
-            resource_id=uuid.uuid4(),
-            event_metadata={"bundle_name": "Analysis v1"},
-        ),
-        AuditEvent(
-            event_type=AuditEventType.BUNDLE_APPROVED.value,
-            actor_id=user_id,
-            project_id=project_id,
-            resource_type="analysis_bundle",
-            resource_id=uuid.uuid4(),
-            event_metadata={"bundle_name": "Analysis v2"},
-        ),
-    ]
-    for e in events:
-        db_session.add(e)
+            resource_type=resource_type,
+            resource_id=resource_id,
+            metadata=metadata,
+        )
     db_session.commit()
 
 
@@ -103,14 +105,13 @@ class TestAuditEventQuery:
     def test_filter_by_resource(self, db_session, admin_user, client, project):
         bundle_id = uuid.uuid4()
 
-        db_session.add(
-            AuditEvent(
-                event_type=AuditEventType.BUNDLE_APPROVED.value,
-                actor_id=admin_user.id,
-                project_id=project.id,
-                resource_type="analysis_bundle",
-                resource_id=bundle_id,
-            )
+        create_audit_event(
+            db_session,
+            event_type=AuditEventType.BUNDLE_APPROVED,
+            actor_id=admin_user.id,
+            project_id=project.id,
+            resource_type="analysis_bundle",
+            resource_id=bundle_id,
         )
         db_session.commit()
 
@@ -129,15 +130,14 @@ class TestAuditEventQuery:
 
     def test_pagination(self, db_session, admin_user, client, project):
         for i in range(5):
-            db_session.add(
-                AuditEvent(
-                    event_type=AuditEventType.PROJECT_CREATED.value,
-                    actor_id=admin_user.id,
-                    project_id=project.id,
-                    resource_type="project",
-                    resource_id=project.id,
-                    event_metadata={"project_name": f"Project {i}"},
-                )
+            create_audit_event(
+                db_session,
+                event_type=AuditEventType.PROJECT_CREATED,
+                actor_id=admin_user.id,
+                project_id=project.id,
+                resource_type="project",
+                resource_id=project.id,
+                metadata={"project_name": f"Project {i}"},
             )
         db_session.commit()
 

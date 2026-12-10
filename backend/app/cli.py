@@ -9,6 +9,7 @@ from app.db.session import SessionLocal
 from app.models.data_resource import DataResource
 from app.models.user import UserRole
 from app.services.ai_status_service import check_ai_status
+from app.services.audit_chain import verify_audit_chain
 from app.services.demo_seeder import seed_demo_workspace
 from app.services.manifest_loader import load_resource_directory
 from app.services.resource_registration import register_from_manifest
@@ -437,6 +438,18 @@ def gc_cmd():
         sys.exit(1)
 
 
+def verify_audit_chain_cmd():
+    """Walk the audit hash chain and report the first divergence."""
+    db = SessionLocal()
+    try:
+        report = verify_audit_chain(db)
+    finally:
+        db.close()
+    print(report.describe())
+    if not report.ok:
+        sys.exit(1)
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: ferry <command>")
@@ -444,7 +457,7 @@ def main():
             "Commands: seed-admin, seed-moderator, seed-maintainer, "
             "seed-researcher, seed-developer, seed-terms, seed-demo, "
             "create-user, resource-register-all, resource-register, "
-            "resource-clean, gc"
+            "resource-clean, gc, verify-audit-chain"
         )
         sys.exit(1)
 
@@ -478,6 +491,8 @@ def main():
         resource_clean()
     elif command == "gc":
         gc_cmd()
+    elif command == "verify-audit-chain":
+        verify_audit_chain_cmd()
     else:
         print(f"Unknown command: {command}")
         sys.exit(1)
