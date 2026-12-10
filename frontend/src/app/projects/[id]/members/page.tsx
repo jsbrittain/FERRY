@@ -15,6 +15,10 @@ import {
 export default function ProjectMembersPage() {
   const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
+  // Computed before the hooks so the guard can sit after them: an early return
+  // between hooks changes the hook order once the user's capabilities load.
+  const canManageMembers =
+    user?.capabilities.includes("project.members.manage") ?? false;
   const [members, setMembers] = useState<ProjectMember[]>([]);
   const [allUsers, setAllUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,10 +46,6 @@ export default function ProjectMembersPage() {
     );
   }, [allUsers, memberEmails, query]);
 
-  if (!user?.capabilities.includes("project.members.manage")) {
-    return <div className="card empty-state">Access denied.</div>;
-  }
-
   const load = () => {
     setLoading(true);
     Promise.all([
@@ -61,8 +61,9 @@ export default function ProjectMembersPage() {
   };
 
   useEffect(() => {
+    if (!canManageMembers) return;
     load();
-  }, [id]);
+  }, [id, canManageMembers]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -110,6 +111,10 @@ export default function ProjectMembersPage() {
       setError(e instanceof Error ? e.message : "Failed to remove member");
     }
   };
+
+  if (!canManageMembers) {
+    return <div className="card empty-state">Access denied.</div>;
+  }
 
   return (
     <div>
