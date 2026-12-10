@@ -65,7 +65,7 @@ frontend/e2e/
                      3 execution environment acceptance tests
                      (python-3.13, python-3.14, conda)
   helpers/           Shared auth, network, and environment helpers
-tests/           Unit (465), integration (identity, user management, project
+tests/           Unit (564), integration (identity, user management, project
                  membership, audit, terms governance), smoke,
                  e2e (canonical workflow, custom build workflow, checks)
 docs/            Architecture (current state), security, cryptography, API, vision,
@@ -132,9 +132,14 @@ make shell         Interactive session on the platform host
 make certs         Regenerate TLS certificates
 make enable-ai     Enable AI assistance
 make seed-demo     Seed evaluation personas
+make backup        Encrypted backup archive
+make verify-backup Decrypt and inspect an archive without changing state
+make restore       Restore from an archive (destructive)
+make crypto-report Report the cryptographic posture (read-only)
 make dev           Restart + seed development data
 make dev-drop-db   Drop and recreate database schema (development only; destructive)
-make test          Run unit, integration, and smoke tests
+make test          Unit, integration, worker, limit and smoke tests
+make test-backup   Backup and restore path against the running stack
 ```
 
 The Makefile delegates all execution-backend-specific operations to `scripts/platform.sh`. Backend-specific logic is never added to public Make targets.
@@ -868,7 +873,7 @@ make test         # run tests
 
 **Code quality** (from repo root):
 - `make format` — auto-format code (ruff for Python)
-- `make lint` — static analysis (ruff check)
+- `make lint` — static analysis (ruff check; backend only — the frontend has no lint step yet, see #86)
 - `make fix` — auto-fix all fixable issues (run this most often)
 
 **Testing** (from repo root):

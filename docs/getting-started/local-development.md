@@ -35,6 +35,12 @@ make build SVC=frontend   # rebuild and restart the frontend only
 make build SVC=backend    # rebuild and restart the backend only
 ```
 
+The frontend runs on Node 24 (`.nvmrc`, and `frontend/Dockerfile`). Use it for
+anything you run from `frontend/` — `npm ci`, the Playwright suite, a local
+`next dev`. Next 16 requires Node 20.9 or later, and the container is not the
+only place the version matters: a mismatch shows up as a confusing build or
+test failure rather than an obvious one.
+
 The stack runs in the Multipass VM. Logs and a shell:
 
 ```bash
