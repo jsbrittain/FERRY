@@ -828,15 +828,25 @@ The platform sends responsibility-transfer email notifications to keep the right
 
 ### Seeded development accounts
 
-The following personas are seeded during `make install` (via `seed-institution.sh` and `seed-personas.sh`) and are available for manual validation:
+`make install` seeds the administrator only (`seed-institution.sh`). An
+installation must not create accounts with known passwords.
 
 | Persona | Email | Password | Role |
 |---------|-------|----------|------|
 | Administrator | `admin@ferry.local` | From `ADMIN_PASSWORD` in `.env` (generated) | admin |
+
+Development personas are seeded by `make dev` and `make ci`
+(`seed-personas.sh`) — well-known passwords, development only:
+
+| Persona | Email | Password | Role |
+|---------|-------|----------|------|
 | Maintainer | `maintainer@ferry.local` | `maintainer` | maintainer |
+| Moderator | `moderator@ferry.local` | `moderator` | moderator |
 | Researcher | `researcher@ferry.local` | `researcher` | researcher |
 
-All three are created idempotently — re-running bootstrap does not duplicate them.
+All are created idempotently — re-running the seeder does not duplicate them.
+The acceptance suite expects the development personas, which is why CI seeds
+them and a fresh installation does not.
 
 ### Developer commands
 

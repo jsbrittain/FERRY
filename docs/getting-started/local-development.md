@@ -41,7 +41,15 @@ anything you run from `frontend/` — `npm ci`, the Playwright suite, a local
 only place the version matters: a mismatch shows up as a confusing build or
 test failure rather than an obvious one.
 
-The stack runs in the Multipass VM. Logs and a shell:
+`make upgrade` is a **deployment** operation, not a development one: it takes a
+pre-upgrade backup, then runs `git fetch`, `git checkout main`, `git pull` inside
+the platform host before rebuilding and migrating. On a mounted development repo
+that switches the working tree to `main` — unpushed commits stay on their branch,
+but the running code is no longer the branch you were testing. Use `make dev` or
+`make build SVC=…` to iterate on a branch.
+
+The stack runs in the VM (Multipass by default, OrbStack as an alternative).
+Logs and a shell:
 
 ```bash
 make logs      # tail all container logs
