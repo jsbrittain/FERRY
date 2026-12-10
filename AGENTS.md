@@ -68,8 +68,8 @@ frontend/e2e/
 tests/           Unit (465), integration (identity, user management, project
                  membership, audit, terms governance), smoke,
                  e2e (canonical workflow, custom build workflow, checks)
-docs/            Architecture (current state), security, API, vision, AI assistance,
-                 testing
+docs/            Architecture (current state), security, cryptography, API, vision,
+                 AI assistance, testing
 ```
 
 ### Still needs creating
@@ -87,7 +87,7 @@ worker/      Python job executor
 shared/      Shared schemas and types across packages
 execution-environments/  Execution Environment artefacts
 examples/    Synthetic datasets and analysis templates
-docs/        Architecture, security, API, roadmap, vision
+docs/        Architecture, security, cryptography, API, roadmap, vision
 ```
 
 Single monorepo. Do not add top-level directories without justification.

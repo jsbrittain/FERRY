@@ -41,6 +41,7 @@ administrator-guide/backup-and-recovery
 
 architecture-and-reference/architecture
 architecture-and-reference/security
+architecture-and-reference/cryptography
 architecture-and-reference/api
 architecture-and-reference/testing
 architecture-and-reference/ai-assistance
