@@ -53,6 +53,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Node types must track the runtime in frontend/Dockerfile, not lead it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   # Images in docker-compose.yml. Caddy is pinned deliberately (the #50 TLS
