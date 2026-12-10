@@ -252,10 +252,30 @@ while moving ~1.9 GiB of guest disk.
 
 The host runs a root-owned XFS scratch provisioner with a Unix-socket API. The
 socket is restricted to the Docker group, which is already root-equivalent
-because the worker has the Docker socket. Per-job scratch directories are host
-`0777`; the deployment therefore assumes a single-tenant appliance host. The
-provisioner installs from `/usr/local/lib/ferry`, not from the mutable repository
-tree.
+because the worker has the Docker socket. The provisioner installs from
+`/usr/local/lib/ferry`, not from the mutable repository tree.
+
+Standard execution gets its own group (a numeric gid from `300000`, which needs
+no `/etc/group` entry) and its own `work` and `output` directories, owned
+`root:<gid>` with mode `2770`. The container receives that gid as a
+supplementary group, so it can use its scratch without world access, and one
+job's group cannot read or write another's.
+
+The **workflow class is the exception**: it runs as root inside a Sysbox user
+namespace, and the job's gid is not mapped there — `group_add` makes the
+container fail to start (`setup user: invalid argument`). Its scratch therefore
+stays accessible on the host (`2777`), and its boundary is the user namespace
+itself, as it was before per-job groups. Nested task containers inherit that
+namespace, not a job group.
+
+What this does not change: the platform account and `root` can still read job
+scratch — the isolation is between jobs, not against the host. Job directories
+created by an older provisioner are world-writable until they are released or
+reused, at which point the provisioner rewrites them to `2770`.
+
+Because the layout is the provisioner's, it must match the worker:
+`bootstrap.sh` and `upgrade.sh` both reinstall and restart it (`setup-storage.sh`)
+before the new containers start.
 
 ### Foreign-architecture emulation
 

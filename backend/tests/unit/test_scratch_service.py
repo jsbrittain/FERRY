@@ -19,6 +19,7 @@ class _Handler(socketserver.StreamRequestHandler):
                 "path": f"/scratch/{request['id']}",
                 "project_id": 7,
                 "size_mb": request["size_mb"],
+                "gid": 300007,
             }
         elif request["op"] == "release":
             response = {"ok": True}
@@ -57,7 +58,9 @@ def socket_path():
 def test_allocate_release_and_status(socket_path):
     client = ScratchClient(socket_path=str(socket_path))
 
-    assert client.allocate("request-1", 128) == Path("/scratch/request-1")
+    allocation = client.allocate("request-1", 128)
+    assert allocation.path == Path("/scratch/request-1")
+    assert allocation.gid == 300007
     client.release("request-1")
     assert client.status()["free_bytes"] == 1024
     assert client.list_allocations() == [{"id": "request-1"}]

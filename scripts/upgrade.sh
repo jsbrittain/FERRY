@@ -108,6 +108,19 @@ fi
 
 # Rebuild application images
 echo "Rebuilding application images..."
+# The scratch provisioner is a host service installed from this repository, and
+# it owns the directory layout executions mount. It must match the worker, so it
+# is reinstalled and restarted before the new containers start — a stale
+# provisioner would leave every execution failing on its scratch directories.
+if [ "$(id -u)" -eq 0 ]; then
+  "$SCRIPT_DIR/setup-storage.sh"
+elif sudo -n true 2>/dev/null; then
+  sudo -n "$SCRIPT_DIR/setup-storage.sh"
+else
+  echo "WARNING: cannot refresh the scratch provisioner without root." >&2
+  echo "         Run: sudo ./scripts/setup-storage.sh before submitting work." >&2
+fi
+
 "${COMPOSE[@]}" build
 
 # Rebuild analysis container images

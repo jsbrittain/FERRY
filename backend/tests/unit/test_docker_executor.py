@@ -223,6 +223,8 @@ class TestEmulationMounts:
 
     def test_workflow_emulation_mounts_qemu_assets(self, tmp_path, monkeypatch):
         self._assets(tmp_path, monkeypatch)
+        for name in ("work", "output", "docker"):
+            (tmp_path / "scratch" / name).mkdir(parents=True, exist_ok=True)
         executor, client, _ = _executor()
         with (
             patch.object(executor, "_put_directory"),
@@ -543,6 +545,9 @@ class TestScratchExecution:
         analysis = tmp_path / "analysis"
         analysis.mkdir()
         scratch = tmp_path / "scratch"
+        # The host provisioner creates these; the executor only mounts them.
+        for name in ("work", "output", "docker"):
+            (scratch / name).mkdir(parents=True, exist_ok=True)
 
         with (
             patch.object(executor, "_put_directory") as put_directory,
@@ -557,6 +562,7 @@ class TestScratchExecution:
                 timeout=60,
                 env={},
                 scratch_dir=scratch,
+                group_id=300007,
                 workflow=True,
             )
 
@@ -567,6 +573,8 @@ class TestScratchExecution:
         # cgroup is writable because sysbox-mgr runs with --relaxed-read-only,
         # which does not relax the container's own filesystem.
         assert kwargs["read_only"] is True
+        # The job's group is how it reaches its scratch without world access.
+        assert kwargs["group_add"] == ["300007"]
         assert volumes[str(analysis.resolve())] == {
             "bind": "/analysis",
             "mode": "ro",

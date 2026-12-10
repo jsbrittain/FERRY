@@ -103,6 +103,7 @@ class DockerExecutor(Executor):
         user: str | None = None,
         pids_limit: int | None = None,
         scratch_dir: Path | None = None,
+        group_id: int | None = None,
         workflow: bool = False,
         emulation_platform: str | None = None,
     ) -> ExecutionResult:
@@ -140,25 +141,24 @@ class DockerExecutor(Executor):
         bind_rootfs = scratch_root is not None
         tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}
         if scratch_root is not None:
+            # The host provisioner owns this layout and creates it with the
+            # job's group. The worker is not in that group, so it must not stat
+            # or resolve anything under the allocation — it only passes these
+            # paths to the daemon, which is root.
             work_dir = scratch_root / "work"
             scratch_output = scratch_root / "output"
-            for directory in (work_dir, scratch_output):
-                directory.mkdir(parents=True, exist_ok=True)
-                directory.chmod(0o777)
             volume_bindings[str(analysis_dir.resolve())] = {
                 "bind": ANALYSIS_TARGET,
                 "mode": "ro",
             }
-            volume_bindings[str(work_dir.resolve())] = {"bind": WORKDIR, "mode": "rw"}
-            volume_bindings[str(scratch_output.resolve())] = {
+            volume_bindings[str(work_dir)] = {"bind": WORKDIR, "mode": "rw"}
+            volume_bindings[str(scratch_output)] = {
                 "bind": OUTPUT_TARGET,
                 "mode": "rw",
             }
             if workflow:
                 docker_data = scratch_root / "docker"
-                docker_data.mkdir(parents=True, exist_ok=True)
-                docker_data.chmod(0o777)
-                volume_bindings[str(docker_data.resolve())] = {
+                volume_bindings[str(docker_data)] = {
                     "bind": "/var/lib/docker",
                     "mode": "rw",
                 }
@@ -186,6 +186,10 @@ class DockerExecutor(Executor):
         create_kwargs = {}
         if runtime:
             create_kwargs["runtime"] = runtime
+        if group_id is not None:
+            # The job's scratch is group-owned; this is how the container gets
+            # access without world permissions.
+            create_kwargs["group_add"] = [str(group_id)]
 
         container = self._client.containers.create(
             image,
