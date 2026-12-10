@@ -35,37 +35,38 @@ _q() {
     printf '%q ' "$@"
 }
 
-# _run_script <shell-command-string>
+# _run_script <args...>
 #   Execute a maintenance script on the platform host, as that backend's
 #   orchestration user.
 #
-#   Multipass cannot carry the command as a quoted `bash -c` argument: the
-#   argument is re-split, the quoted string loses its grouping, and everything
-#   after the first `&&` or `;` runs in the multipass shell, which is root. So
-#   the script is sent on stdin to `bash -s` instead. stdin is not otherwise
-#   used by these scripts, and `_run` keeps the shared path for compose, where
-#   stdin must pass through to `docker compose exec`.
+#   Multipass re-splits its argument vector, so a quoted `bash -c "cd … && …"`
+#   string loses its grouping and everything after the first `&&` or `;` runs in
+#   the multipass shell — which is root. Passing argv only, with the working
+#   directory set by `env -C`, leaves nothing to split or quote. Stdin is
+#   detached: these scripts must not consume the caller's input.
+#
+#   `_run` keeps the old transport for compose, where stdin must pass through to
+#   `docker compose exec`.
 _run_script() {
-    local script="$1"
     case "$FERRY_TARGET" in
         native)
-            cd "$REPO_ROOT" && bash -c "$script"
+            cd "$REPO_ROOT" && bash "$@"
             ;;
         orbstack)
             VM_DIR="${FERRY_VM_DIR:-/opt/ferry}"
-            ssh -q root@ferry@orb "cd $VM_DIR && $script"
+            ssh -q root@ferry@orb "cd $VM_DIR && bash $*"
             ;;
         multipass)
             VM_DIR="${FERRY_VM_DIR:-/opt/ferry}"
             FERRY_VM="${FERRY_VM:-ferry}"
-            printf 'cd %s\n%s\n' "$VM_DIR" "$script" \
-                | multipass exec "$FERRY_VM" -- sudo -u ferry bash -s
+            # env -C is coreutils >= 8.28; every supported guest image has it.
+            multipass exec "$FERRY_VM" -- sudo -u ferry env -C "$VM_DIR" bash "$@" </dev/null
             ;;
         remote)
             local host="${FERRY_HOST:?FERRY_HOST not set}"
             local user="${FERRY_USER:-ferry}"
             local dir="${FERRY_DIR:-/opt/ferry}"
-            ssh -q "$user@$host" "cd $dir && $script"
+            ssh -q "$user@$host" "cd $dir && bash $*"
             ;;
         *)
             echo "Unknown FERRY_TARGET: $FERRY_TARGET" >&2
@@ -197,7 +198,8 @@ case "${1:-help}" in
 
     run)
         shift
-        _run_script "bash $*"
+        # argv, not a joined command string: see _run_script.
+        _run_script "$@"
         ;;
 
     cp)
