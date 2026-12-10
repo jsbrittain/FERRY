@@ -56,6 +56,7 @@ from app.services.output_set_service import (
     register_output as register_set_output,
 )
 from app.services.platform_settings_service import get_setting_bool
+from app.services.runtime_digest_service import refresh_runtime_digests
 from app.services.scratch_service import ScratchClient, ScratchError
 
 configure_logging(settings.log_level)
@@ -77,6 +78,11 @@ RECOVERY_GRACE_SECONDS = 300
 
 _shutdown_requested = False
 _disk_low_logged = False
+# Runtime images are rebuilt under an unchanged tag by bootstrap/upgrade; the
+# digest has to be re-read so the build cache key notices. Throttled because
+# it costs one Docker inspect per environment.
+DIGEST_REFRESH_SECONDS = 60
+_last_digest_refresh = 0.0
 
 
 def _handle_signal(signum, frame):
@@ -1189,7 +1195,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
 
 
 def main():
-    global _disk_low_logged
+    global _disk_low_logged, _last_digest_refresh
 
     logger.info("Worker starting")
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
@@ -1216,7 +1222,12 @@ def main():
                 # see the work its predecessor left behind.
                 recover_interrupted_work(db)
                 reconcile_scratch(db)
+                refresh_runtime_digests(db)
                 recovered = True
+
+            if time.monotonic() - _last_digest_refresh >= DIGEST_REFRESH_SECONDS:
+                refresh_runtime_digests(db)
+                _last_digest_refresh = time.monotonic()
 
             sweep_stale_work(db)
 

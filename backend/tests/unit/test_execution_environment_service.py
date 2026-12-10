@@ -150,3 +150,49 @@ class TestListArtefactFiles:
 
             assert files == ["Dockerfile", "manifest.yaml"]
             assert "subdir" not in files
+
+
+def test_upsert_preserves_a_recorded_runtime_digest():
+    # The worker records the digest from the image; a manifest that says nothing
+    # about it must not clear it.
+    existing = MagicMock()
+    existing.identifier = "python-3.13-scientific"
+    existing.image_reference = "ferry/python-3.13-scientific:latest"
+    existing.runtime_digest = "sha256:recorded"
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = existing
+
+    upsert_environment(db, VALID_ENTRY)
+
+    assert existing.runtime_digest == "sha256:recorded"
+
+
+def test_upsert_clears_the_digest_when_the_image_reference_changes():
+    existing = MagicMock()
+    existing.identifier = "python-3.13-scientific"
+    existing.image_reference = "ferry/python-3.13-scientific:old"
+    existing.runtime_digest = "sha256:stale"
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = existing
+
+    upsert_environment(db, VALID_ENTRY)
+
+    assert existing.runtime_digest == ""
+
+
+def test_upsert_honours_a_digest_declared_in_the_manifest():
+    existing = MagicMock()
+    existing.identifier = "python-3.13-scientific"
+    existing.image_reference = VALID_ENTRY["image_reference"]
+    existing.runtime_digest = ""
+
+    db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = existing
+
+    entry = VALID_ENTRY.copy()
+    entry["runtime_digest"] = "sha256:from-manifest"
+    upsert_environment(db, entry)
+
+    assert existing.runtime_digest == "sha256:from-manifest"
