@@ -179,8 +179,9 @@ operational artefact:
   image) and the institutional data mount are excluded, so archives stay small
   and do not duplicate institution-owned data.
 
-Recording cipher suites, key lifetimes and the migration path for transport and
-at-rest cryptography is tracked separately as part of post-quantum readiness.
+Cipher suites, key lifetimes and the post-quantum migration path are recorded
+in the [Cryptography Reference](cryptography.md), together with the verified
+negotiation on a running installation.
 
 ---
 

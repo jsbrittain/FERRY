@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup crypto-report test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -334,6 +334,11 @@ test-limits:
 # The recovery path has no other automated coverage.
 test-backup:
 	./scripts/platform.sh run ./scripts/backup-selftest.sh
+
+# Report the cryptographic posture of the running installation (read-only):
+# negotiated TLS parameters, certificate, SSH key exchange, at-rest state.
+crypto-report:
+	./scripts/platform.sh run ./scripts/crypto-report.sh
 
 # Run the execution (worker) integration test suite.
 # Worker source and test files are copied into the container at runtime;
