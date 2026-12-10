@@ -34,6 +34,12 @@ SUBDIRS = ("work", "output", "docker")
 # Group rwx, no access for others, and setgid so files created inside inherit
 # the job's group rather than the container user's primary group.
 DIR_MODE = 0o2770
+# The workflow class runs root inside a Sysbox user namespace, where the job's
+# gid is not mapped. `group_add` is rejected when the container starts, and the
+# setgid bit cannot be represented either (`chmod: value too large` from the
+# inner daemon). Its boundary is the user namespace, so its scratch is left
+# world-accessible with the default group, as it was before per-job groups.
+SHARED_DIR_MODE = 0o777
 
 
 class Provisioner:
@@ -88,22 +94,31 @@ class Provisioner:
         self.state["next_gid"] = gid + 1
         return gid
 
-    def _prepare_layout(self, path: Path, gid: int) -> None:
+    def _layout(self, path: Path) -> dict:
+        """The directories the worker mounts. It cannot discover them itself:
+        the allocation directory is group-only, and the worker is not in the
+        job's group."""
+        return {name: str(path / name) for name in SUBDIRS}
+
+    def _prepare_layout(self, path: Path, gid: int, mode: int = DIR_MODE) -> None:
         """Create the job's mount points with its group and no world access.
 
         The worker mounts these; it must not create them, because the parent is
         owned by root with group-only access and the worker is not in the job's
         group.
         """
-        os.chmod(path, DIR_MODE)
-        os.chown(path, -1, gid)
+        os.chmod(path, mode)
+        if mode != SHARED_DIR_MODE:
+            os.chown(path, -1, gid)
         for name in SUBDIRS:
             directory = path / name
             directory.mkdir(parents=True, exist_ok=True)
-            os.chmod(directory, DIR_MODE)
-            os.chown(directory, -1, gid)
+            os.chmod(directory, mode)
+            if mode != SHARED_DIR_MODE:
+                os.chown(directory, -1, gid)
 
-    def allocate(self, request_id: str, size_mb: int) -> dict:
+    def allocate(self, request_id: str, size_mb: int, shared: bool = False) -> dict:
+        mode = SHARED_DIR_MODE if shared else DIR_MODE
         if not ID_RE.match(request_id):
             raise ValueError("invalid request id")
         if not 1 <= size_mb <= self.max_mb:
@@ -124,7 +139,10 @@ class Provisioner:
                 # them one rather than leaving them world-writable.
                 gid = int(existing.get("gid") or 0) or self._next_gid()
                 existing["gid"] = gid
-                self._prepare_layout(path, gid)
+                existing["shared"] = bool(existing.get("shared") or shared)
+                self._prepare_layout(
+                    path, gid, SHARED_DIR_MODE if existing["shared"] else DIR_MODE
+                )
                 self._xfs_quota(
                     f"limit -p bhard={size_mb}m {existing['project_id']}",
                 )
@@ -135,6 +153,7 @@ class Provisioner:
                     "project_id": existing["project_id"],
                     "size_mb": size_mb,
                     "gid": gid,
+                    "layout": self._layout(path),
                 }
 
             project_id = int(self.state["next_project_id"])
@@ -142,7 +161,7 @@ class Provisioner:
             gid = self._next_gid()
             path = self._path(request_id)
             path.mkdir(parents=True, exist_ok=True)
-            self._prepare_layout(path, gid)
+            self._prepare_layout(path, gid, mode)
             try:
                 self._xfs_quota(
                     f"project -s -p {path} {project_id}",
@@ -165,6 +184,7 @@ class Provisioner:
                 "project_id": project_id,
                 "size_mb": size_mb,
                 "gid": gid,
+                "layout": self._layout(path),
             }
 
     def release(self, request_id: str) -> None:
@@ -217,7 +237,11 @@ class Handler(socketserver.StreamRequestHandler):
             if op == "allocate":
                 response = {
                     "ok": True,
-                    **provisioner.allocate(str(request["id"]), int(request["size_mb"])),
+                    **provisioner.allocate(
+                str(request["id"]),
+                int(request["size_mb"]),
+                bool(request.get("shared", False)),
+            ),
                 }
             elif op == "release":
                 provisioner.release(str(request["id"]))

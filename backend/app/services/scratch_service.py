@@ -1,6 +1,6 @@
 import json
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.core.config import settings
@@ -12,6 +12,9 @@ class ScratchAllocation:
 
     path: Path
     gid: int | None = None
+    # Directories the worker mounts, as reported by the provisioner. It cannot
+    # discover them itself: the allocation directory is group-only.
+    layout: dict[str, str] = field(default_factory=dict)
 
 
 class ScratchError(RuntimeError):
@@ -48,13 +51,23 @@ class ScratchClient:
             raise ScratchError(response.get("error", "scratch operation failed"))
         return response
 
-    def allocate(self, request_id: str, size_mb: int) -> ScratchAllocation:
+    def allocate(
+        self, request_id: str, size_mb: int, *, shared: bool = False
+    ) -> ScratchAllocation:
+        """Allocate scratch. `shared` is for the workflow class, whose root
+        user is not mapped to the job's group inside its user namespace."""
         response = self._request(
-            {"op": "allocate", "id": request_id, "size_mb": size_mb}
+            {
+                "op": "allocate",
+                "id": request_id,
+                "size_mb": size_mb,
+                "shared": shared,
+            }
         )
         return ScratchAllocation(
             path=Path(response["path"]),
             gid=response.get("gid"),
+            layout=response.get("layout") or {},
         )
 
     def release(self, request_id: str) -> None:

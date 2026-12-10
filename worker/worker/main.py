@@ -1023,9 +1023,18 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             allocation = ScratchClient().allocate(
                 str(request.id),
                 request.disk_limit_mb or settings.execution_disk_limit_mb,
+                # The workflow class runs root inside a Sysbox user namespace;
+                # the job's gid is not mapped there, so its scratch cannot be
+                # group-isolated. Its boundary is the user namespace.
+                shared=profile.workflow,
             )
+            if not allocation.layout:
+                raise ScratchError(
+                    "the host scratch provisioner did not report a directory "
+                    "layout; restart it with scripts/setup-storage.sh"
+                )
             scratch_path = allocation.path
-            scratch_gid = allocation.gid
+            scratch_gid = None if profile.workflow else allocation.gid
         except ScratchError as e:
             exec_end = _timestamp()
             request.log = f"{preamble}\n[{exec_end}] EXECUTION FAILED: {e}"

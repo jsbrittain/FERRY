@@ -141,36 +141,24 @@ class DockerExecutor(Executor):
         bind_rootfs = scratch_root is not None
         tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}
         if scratch_root is not None:
-            # The host provisioner creates these with the job's group and mode
-            # 0770. The worker is not in that group, so it cannot create them
-            # itself — a missing directory means the provisioner is out of date.
+            # The host provisioner owns this layout and creates it with the
+            # job's group. The worker is not in that group, so it must not stat
+            # or resolve anything under the allocation — it only passes these
+            # paths to the daemon, which is root.
             work_dir = scratch_root / "work"
             scratch_output = scratch_root / "output"
-            for directory in (work_dir, scratch_output):
-                if not directory.is_dir():
-                    raise RuntimeError(
-                        f"scratch directory {directory} is missing; the host "
-                        "scratch provisioner creates it (restart it with "
-                        "scripts/setup-storage.sh)"
-                    )
             volume_bindings[str(analysis_dir.resolve())] = {
                 "bind": ANALYSIS_TARGET,
                 "mode": "ro",
             }
-            volume_bindings[str(work_dir.resolve())] = {"bind": WORKDIR, "mode": "rw"}
-            volume_bindings[str(scratch_output.resolve())] = {
+            volume_bindings[str(work_dir)] = {"bind": WORKDIR, "mode": "rw"}
+            volume_bindings[str(scratch_output)] = {
                 "bind": OUTPUT_TARGET,
                 "mode": "rw",
             }
             if workflow:
                 docker_data = scratch_root / "docker"
-                if not docker_data.is_dir():
-                    raise RuntimeError(
-                        f"scratch directory {docker_data} is missing; the host "
-                        "scratch provisioner creates it (restart it with "
-                        "scripts/setup-storage.sh)"
-                    )
-                volume_bindings[str(docker_data.resolve())] = {
+                volume_bindings[str(docker_data)] = {
                     "bind": "/var/lib/docker",
                     "mode": "rw",
                 }

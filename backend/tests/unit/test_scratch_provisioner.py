@@ -73,6 +73,18 @@ class TestGidAllocation:
         mode = (Path(again["path"]) / "work").stat().st_mode & 0o7777
         assert mode == 0o2770
 
+    def test_workflow_class_scratch_is_shared(self, provisioner):
+        # Sysbox rejects a supplementary group whose gid is not mapped in the
+        # container's user namespace, so the workflow class keeps accessible
+        # scratch; its boundary is the namespace, not POSIX permissions.
+        allocation = provisioner.allocate("request-1", 128, shared=True)
+
+        mode = (Path(allocation["path"]) / "work").stat().st_mode & 0o7777
+        assert mode == 0o777
+        # The group is not applied: an unmapped gid cannot carry a setgid bit
+        # inside the workflow container's user namespace.
+        assert not any(gid != -1 for _, _, gid in provisioner.chowns)
+
     def test_allocation_without_a_group_is_upgraded(self, provisioner):
         # State written before per-job groups has no gid, and its directories
         # were world-writable.
