@@ -241,12 +241,28 @@ quota-backed mounts: `/work`, `/output`, and the workflow class's
 also keep their rootfs there, so they inherit the same quota.
 
 Standard Docker builds run on the host daemon, whose data root is not
-quota-backed. They are bounded by two checks: the finished image size against
-`max_build_image_mb`, and an in-flight headroom guard that aborts the build when
-free space reaches `min_free_disk_gb` — the same floor at which new work is
-refused. The guard exists because transient build storage is unconnected to the
-final image size: a measured 3 GiB intermediate `RUN` produced a 132 MiB image
-while moving ~1.9 GiB of guest disk.
+quota-backed. They are bounded by three checks rather than a quota:
+
+- **Admission.** A build starts only with `min_free_disk_gb + build_headroom_gb`
+  free, so it never begins with just the floor remaining.
+- **An in-flight headroom guard**, sampled every two seconds, aborts the build
+  when free space reaches `min_free_disk_gb` — the same floor at which new work
+  is refused.
+- **Retention** of the BuildKit cache (`gc_build_cache_retention_hours`, pruned
+  by `ferry gc`). Cache belongs to no execution image, so image GC never
+  touches it; without this it grows for the life of the host.
+
+The guard exists because transient build storage is unconnected to the final
+image size: a measured 3 GiB intermediate `RUN` produced a 132 MiB image while
+moving ~1.9 GiB of guest disk.
+
+**This is an accepted residual, not a bound.** A standard build executes the
+dependency install hooks of its packages — arbitrary code — so a hostile or
+careless dependency set can consume disk until the guard fires. The platform is
+protected (the database keeps its floor, and queued work pauses), but a build
+can still take the guest down to that floor. The alternatives — a quarantine
+build daemon with a quota-backed data root, or a local registry — are recorded in
+#62. They become necessary if builds stop being a single-tenant concern.
 
 ### Scratch provisioning
 

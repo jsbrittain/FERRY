@@ -78,6 +78,7 @@ RECOVERY_GRACE_SECONDS = 300
 
 _shutdown_requested = False
 _disk_low_logged = False
+_build_paused_logged = False
 # Runtime images are rebuilt under an unchanged tag by bootstrap/upgrade; the
 # digest has to be re-read so the build cache key notices. Throttled because
 # it costs one Docker inspect per environment.
@@ -1208,7 +1209,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
 
 
 def main():
-    global _disk_low_logged, _last_digest_refresh
+    global _disk_low_logged, _last_digest_refresh, _build_paused_logged
 
     logger.info("Worker starting")
     OUTPUT_ROOT.mkdir(parents=True, exist_ok=True)
@@ -1273,7 +1274,27 @@ def main():
                 )
                 _disk_low_logged = False
 
-            pending_builds = get_pending_builds(db)
+            # A build's transient storage is several times its finished image
+            # and is bounded only by detection while it runs, so it starts only
+            # with headroom beyond the admission floor. Queued builds wait.
+            build_room = disk_status(
+                minimum_gb=settings.min_free_disk_gb + settings.build_headroom_gb
+            )
+            if not build_room.ok:
+                if not _build_paused_logged:
+                    logger.warning(
+                        "Builds paused: %.1f GiB free; a build needs %s GiB "
+                        "before it starts",
+                        build_room.free_gb,
+                        settings.min_free_disk_gb + settings.build_headroom_gb,
+                    )
+                    _build_paused_logged = True
+            elif _build_paused_logged:
+                logger.info(
+                    "Build headroom restored: %.1f GiB free", build_room.free_gb
+                )
+                _build_paused_logged = False
+            pending_builds = get_pending_builds(db) if build_room.ok else []
             for build in pending_builds:
                 if _shutdown_requested:
                     break

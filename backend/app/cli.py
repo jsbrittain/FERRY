@@ -431,6 +431,9 @@ def gc_cmd():
     print(f"gc: {action} {len(report.orphan_paths)} orphan path(s)")
     for path in report.orphan_paths:
         print(f"  orphan: {path}")
+    if not dry_run:
+        reclaimed = report.build_cache_reclaimed_bytes / (1024**3)
+        print(f"gc: reclaimed {reclaimed:.1f} GiB of build cache")
     if report.errors:
         print(f"gc: {len(report.errors)} error(s)")
         for error in report.errors:

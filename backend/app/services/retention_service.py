@@ -34,6 +34,9 @@ class RetentionReport:
     images: list[str] = field(default_factory=list)
     output_sets: list[str] = field(default_factory=list)
     orphan_paths: list[str] = field(default_factory=list)
+    # BuildKit cache is not addressed by ExecutionImage records; it is pruned
+    # by age, and this is what that reclaimed.
+    build_cache_reclaimed_bytes: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -162,6 +165,20 @@ def _remove_image(db: Session, image: ExecutionImage, client) -> None:
     db.delete(image)
 
 
+def prune_build_cache(client, retention_hours: int) -> int:
+    """Prune BuildKit cache older than the retention window.
+
+    Returns the reclaimed bytes. Cache belongs to no execution image, so image
+    GC never touches it; without this it grows for the life of the host.
+    """
+    if retention_hours <= 0:
+        return 0
+    result = client.api.prune_builds(
+        filters={"until": f"{retention_hours}h"},
+    )
+    return int((result or {}).get("SpaceReclaimed", 0) or 0)
+
+
 def run_gc(
     db: Session,
     *,
@@ -216,5 +233,13 @@ def run_gc(
             shutil.rmtree(path)
         except OSError as exc:
             report.errors.append(f"could not remove {path}: {exc}")
+
+    try:
+        report.build_cache_reclaimed_bytes = prune_build_cache(
+            client, settings.gc_build_cache_retention_hours
+        )
+    except Exception as exc:
+        report.errors.append(f"build cache prune failed: {exc}")
+        logger.warning("Build cache prune failed: %s", exc)
 
     return report
