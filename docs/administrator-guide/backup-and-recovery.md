@@ -321,6 +321,8 @@ After the platform is running, confirm that recovery is complete:
 - [ ] Analysis bundles are visible with correct status
 - [ ] Audit events from before the backup are present and correctly attributed
 - [ ] New audit events can be generated (e.g., log in and perform an action)
+- [ ] The audit hash chain verifies: `make shell` then
+      `python -m app.cli verify-audit-chain` in the backend container
 - [ ] Terms of service records are present
 
 ### Institutional data

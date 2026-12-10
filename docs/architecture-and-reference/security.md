@@ -156,6 +156,15 @@ Audit events are immutable, attributable to an authenticated actor
 (or system user), associated with a project and governed resource, and
 accompanied by structured metadata.
 
+The ledger is hash-chained: every row records its position and a SHA-256 hash
+over its contents linked to the previous event, so an edited or removed event
+breaks the chain. A database trigger refuses `UPDATE` and `DELETE`. Verify with
+`python -m app.cli verify-audit-chain`, which reports the first divergence.
+
+This detects tampering rather than preventing it: a database owner can disable
+the trigger and recompute the chain. Closing that gap requires checkpoints
+signed with a key held outside the database, which is future work.
+
 ---
 
 ## Backups

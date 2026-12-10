@@ -53,14 +53,14 @@ class TestAuditEventPersistence:
         assert saved.event_metadata == {"bundle_name": "Test"}
 
     def test_query_by_event_type(self, db_session, user):
-        event = AuditEvent(
-            event_type=AuditEventType.EXECUTION_REQUESTED.value,
+        create_audit_event(
+            db_session,
+            event_type=AuditEventType.EXECUTION_REQUESTED,
             actor_id=user.id,
             resource_type="execution_request",
             resource_id=uuid.uuid4(),
-            event_metadata={},
+            metadata={},
         )
-        db_session.add(event)
         db_session.commit()
 
         results = (
@@ -103,13 +103,15 @@ class TestAuditEventPersistence:
         assert saved.project_id is None
 
     def test_occurred_at_is_set(self, db_session, user):
-        event = AuditEvent(
-            event_type=AuditEventType.OUTPUT_SET_CREATED.value,
+        # The service sets it rather than the server default: the hash covers
+        # the timestamp, so it has to exist before the event is inserted.
+        event = create_audit_event(
+            db_session,
+            event_type=AuditEventType.OUTPUT_SET_CREATED,
             actor_id=user.id,
             resource_type="output_set",
             resource_id=uuid.uuid4(),
         )
-        db_session.add(event)
         db_session.commit()
 
         assert event.occurred_at is not None

@@ -35,9 +35,13 @@ CRYPTO_REPORT_SCOPE=tls CRYPTO_REPORT_HOST=<host> ./scripts/crypto-report.sh
 
 Deliberately **not** cryptographically protected:
 
-- **Audit ledger integrity.** `audit_events` is append-only by application
-  discipline, not by signature or hash chain. A database administrator can
-  alter history. This is a real limitation and is listed in the roadmap.
+- **Audit ledger integrity beyond the chain.** Each event carries its position
+  and a SHA-256 hash linked to its predecessor, and a trigger refuses `UPDATE`
+  and `DELETE`, so an edited or removed event is detected by
+  `ferry verify-audit-chain`. What it does not stop is a database owner who
+  disables the trigger and recomputes the whole chain; closing that needs
+  checkpoints signed with a key held outside the database, which is not
+  attempted here.
 - **Internal service traffic.** Postgres, Redis and Caddy-to-backend traffic are
   plaintext on the Docker bridge — see [Internal services](#internal-services).
 
@@ -200,7 +204,7 @@ Rules:
 | Pin the TLS terminator so negotiation is reproducible | Done (#53) |
 | Record negotiation evidence for classical and hybrid clients | This document |
 | Enable `SMTP_USE_TLS` on deployments that relay mail | Deployment checklist item |
-| Sign or hash-chain the audit ledger | Open — integrity is application-enforced only |
+| Hash-chain the audit ledger and refuse mutation at the database | Done — SHA-256 chain, append-only trigger, `ferry verify-audit-chain`. Signed checkpoints remain future work |
 
 **Tier 2 — hybrid post-quantum transition (follows the platform, not FERRY).**
 

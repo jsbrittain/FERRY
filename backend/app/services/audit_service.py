@@ -1,10 +1,17 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.audit_event import AuditEvent, AuditEventType
 from app.models.user import User
+from app.services.audit_chain import (
+    CHAIN_LOCK_KEY,
+    GENESIS_HASH,
+    canonical_payload,
+    compute_hash,
+)
 
 
 def create_audit_event(
@@ -20,6 +27,16 @@ def create_audit_event(
     if isinstance(event_type, str):
         event_type = AuditEventType(event_type)
 
+    # Appending the chain has to be serialised: two writers reading the same
+    # predecessor would produce two events claiming the same position. The lock
+    # is transaction-scoped, so it is released when the caller commits.
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
+    # Events appended in the same transaction must be visible to the next
+    # append, or two of them would claim the same sequence number. Test
+    # sessions disable autoflush, so flush explicitly.
+    db.flush()
+    last = db.query(AuditEvent).order_by(AuditEvent.sequence.desc().nullslast()).first()
+
     event = AuditEvent(
         event_type=event_type,
         actor_id=actor_id,
@@ -27,7 +44,12 @@ def create_audit_event(
         resource_type=resource_type,
         resource_id=resource_id,
         event_metadata=metadata or {},
+        # Set here rather than by the server default: the hash covers it.
+        occurred_at=datetime.now(timezone.utc),
+        sequence=(last.sequence + 1) if last and last.sequence else 1,
+        previous_hash=(last.event_hash if last and last.event_hash else GENESIS_HASH),
     )
+    event.event_hash = compute_hash(event.previous_hash, canonical_payload(event))
     db.add(event)
     return event
 

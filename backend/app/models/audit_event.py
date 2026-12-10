@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, func
+from sqlalchemy import BigInteger, DateTime, Enum, ForeignKey, Index, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -84,4 +84,18 @@ class AuditEvent(Base):
     event_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    # Position in the ledger and the tamper-evident chain. Assigned by
+    # `create_audit_event` under a transaction-scoped advisory lock; see
+    # app.services.audit_chain. The columns are append-only in practice — a
+    # database trigger refuses UPDATE and DELETE.
+    sequence: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, unique=True, index=True
+    )
+    previous_hash: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
+    )
+    event_hash: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="", server_default=""
     )
