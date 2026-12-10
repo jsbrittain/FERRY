@@ -57,6 +57,12 @@ updates:
       # Node types must track the runtime in frontend/Dockerfile, not lead it.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # ESLint majors are bounded by eslint-config-next: the plugins it
+      # bundles (react, import, jsx-a11y) still declare support for 9 only, so
+      # ESLint 10 installs and runs but is unsupported. Revisit when they
+      # declare compatibility.
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   # Images in docker-compose.yml. Caddy is pinned deliberately (the #50 TLS
