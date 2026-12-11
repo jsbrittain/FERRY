@@ -25,7 +25,19 @@ export async function login(
   // response is carried with this request, so the Next.js middleware
   // allows the page through and the AuthProvider loads the authenticated
   // user.
-  await page.goto("/");
+  //
+  // A previous navigation (for example the sign-out redirect to /login) can
+  // still be in flight when the API login completes; retry rather than failing
+  // the spec with "navigation interrupted".
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await page.goto("/");
+      break;
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      await page.waitForTimeout(250);
+    }
+  }
 
   // The [data-testid="header-user-name"] element renders only after:
   //   - AuthProvider resolved user state;

@@ -147,6 +147,9 @@ test("Canonical Workflow", async ({ page }) => {
     }
   }
   await page.getByRole("button", { name: "Sign out" }).click();
+  // Let the sign-out redirect settle before authenticating as the moderator;
+  // otherwise the next navigation can be interrupted by it.
+  await page.waitForURL(/\/login/);
 
   // ===================================================================
   // 4. MODERATOR — review and approve bundle
