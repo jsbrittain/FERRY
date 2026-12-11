@@ -1,3 +1,6 @@
+from app.services.output_policy_service import POLICY_VERSION
+
+
 def test_health_endpoint(client):
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -46,3 +49,26 @@ def test_health_reports_degraded_storage(client, monkeypatch):
     assert data["status"] == "degraded"
     assert data["storage"] == "low"
     assert data["free_disk_gb"] == 1.2
+
+
+def test_release_policy_requires_auth(anon_client):
+    assert anon_client.get("/api/release-policy").status_code == 401
+
+
+def test_release_policy_summary(client):
+    response = client.get("/api/release-policy")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["version"] == POLICY_VERSION
+    assert any(check["result"] == "block" for check in data["checks"])
+    assert any(check["result"] == "flag" for check in data["checks"])
+
+
+def test_platform_defaults(client):
+    response = client.get("/api/platform-defaults")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["execution_disk_limit_mb"] > 0
+    assert data["max_execution_disk_mb"] >= data["execution_disk_limit_mb"]

@@ -7,6 +7,7 @@ An Analysis Bundle is a ZIP archive containing your analysis code, optional depe
 ```
 run.py              # Entrypoint script (required)
 requirements.txt    # Python dependencies (optional)
+outputs.yml         # Expected output files (recommended)
 ```
 
 ### Advanced Structure
@@ -15,6 +16,7 @@ requirements.txt    # Python dependencies (optional)
 run.py              # Entrypoint script
 requirements.txt    # Python dependencies
 environment.yml     # Conda environment definition (conda runtime only)
+outputs.yml         # Expected output files
 data/               # Local test data (not included in upload)
 output/             # Local test output (not included in upload)
 ```
@@ -45,6 +47,23 @@ The script runs inside the chosen [Execution Environment](/environments).
 | `/work` | Scratch workspace | Read-write |
 
 Your script should write results to `/output`. All files in `/output` after execution are collected as candidate output files.
+
+### Expected outputs (`outputs.yml`)
+
+Declare the files your analysis writes to `/output`:
+
+```yaml
+outputs:
+  - summary.csv
+  - figures/plot.png
+```
+
+Paths are relative to `/output`; absolute paths and `..` are rejected. The
+declaration is reviewed with the bundle. If it is missing, the output set is
+flagged and the reviewer is told the unexpected-file check could not run. An
+empty list (`outputs: []` or a bare `outputs:` key) declares that the analysis
+produces no outputs.
+
 
 ### Dependencies
 

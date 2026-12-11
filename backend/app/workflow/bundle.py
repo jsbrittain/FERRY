@@ -16,6 +16,7 @@ from app.services.bundle_store import get_bundle_store
 from app.services.data_access_service import assert_bundle_resources_allocated
 from app.services.environment_builder_service import ensure_build_request
 from app.services.nextflow_bundle import apply_manifest
+from app.services.outputs_manifest import apply_outputs_manifest
 
 logger = logging.getLogger("workflow.bundle")
 
@@ -28,11 +29,17 @@ def submit_bundle(
     if bundle.status != AnalysisBundleStatus.DRAFT:
         raise ValueError(f"Cannot submit bundle in state: {bundle.status.value}")
 
+    bundle_path = get_bundle_store().get_path(bundle.id)
+
     if bundle.interpreter == Interpreter.NEXTFLOW.value:
         # The manifest can arrive with the initial zip or with a later file
         # upload, so it is read here, when the bundle is complete. Raises
         # ManifestError (a ValueError) if it is missing or malformed.
-        apply_manifest(bundle, get_bundle_store().get_path(bundle.id))
+        apply_manifest(bundle, bundle_path)
+
+    # The expected-output declaration is reviewed with the code. A malformed
+    # outputs.yml fails submission; an absent one is a policy flag later.
+    apply_outputs_manifest(bundle, bundle_path)
 
     bundle.status = AnalysisBundleStatus.SUBMITTED
     bundle.submitted_by_id = submitted_by_id

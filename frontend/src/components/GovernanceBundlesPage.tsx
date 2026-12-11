@@ -18,6 +18,8 @@ import {
   triggerAdminBundleAiReview,
   downloadAdminBundleFile,
   downloadAdminBundleZip,
+  getPlatformDefaults,
+  PlatformDefaults,
 } from "@/lib/api";
 import { formatBundleStatus, bundleStatusStyle } from "@/lib/status";
 import LogViewer from "@/components/LogViewer";
@@ -121,17 +123,22 @@ export default function GovernanceBundlesPage() {
   const [fileContentLoading, setFileContentLoading] = useState<Record<string, boolean>>({});
   const [aiReviewTriggerId, setAiReviewTriggerId] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<Record<string, AIReview | null>>({});
+  const [platformDefaults, setPlatformDefaults] = useState<PlatformDefaults | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [data, gov] = await Promise.all([
+      const [data, gov, defaults] = await Promise.all([
         getAdminBundles(),
         getGovernanceStatus().catch(() => null),
+        getPlatformDefaults().catch(() => null),
       ]);
       setBundles(data);
       setGovStatus(gov);
+      setPlatformDefaults(defaults);
     } catch {
       setError("Failed to load analyses");
     } finally {
@@ -145,6 +152,10 @@ export default function GovernanceBundlesPage() {
     statusFilter === "all"
       ? bundles
       : bundles.filter((b) => b.status === statusFilter);
+
+  const defaultDiskGb = platformDefaults
+    ? Math.round(platformDefaults.execution_disk_limit_mb / 1024)
+    : null;
 
   const handleAction = async (
     _actionLabel: string,
@@ -529,6 +540,16 @@ export default function GovernanceBundlesPage() {
                         {b.resource_identifiers.length > 0
                           ? b.resource_identifiers.join(", ")
                           : "—"}
+                      </span>
+                    </div>
+                    <div style={detailRow}>
+                      <span style={detailLabel}>Declared outputs</span>
+                      <span style={detailValue}>
+                        {b.outputs.length > 0
+                          ? b.outputs.join(", ")
+                          : b.outputs_declared
+                            ? "None declared"
+                            : "No outputs.yml — unexpected-file check skipped"}
                       </span>
                     </div>
                   <div style={detailRow}>
@@ -937,10 +958,13 @@ export default function GovernanceBundlesPage() {
                       const b = bundles.find((x) => x.id === approveTarget);
                       return b?.requested_disk_mb
                         ? `${(b.requested_disk_mb / 1024).toFixed(1)} GB`
-                        : "platform default";
+                        : `platform default${
+                            defaultDiskGb ? ` (${defaultDiskGb} GB)` : ""
+                          }`;
                     })()}
                   </strong>
-                  . Adjust the approved quota below if needed.
+                  . Adjust the approved quota below if needed; leave it blank
+                  to use the requested value or the platform default.
                 </>
               )}
               <br /><br />
@@ -952,7 +976,11 @@ export default function GovernanceBundlesPage() {
           }
           inputLabel="Approved scratch quota (GB)"
           inputValue={approveQuotaGb}
-          inputPlaceholder="Platform default"
+          inputPlaceholder={
+            defaultDiskGb
+              ? `Platform default (${defaultDiskGb} GB)`
+              : "Platform default"
+          }
           onInputChange={setApproveQuotaGb}
           confirmLabel="Approve Analysis"
           onConfirm={() => {

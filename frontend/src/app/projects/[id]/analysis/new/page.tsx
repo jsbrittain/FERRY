@@ -8,9 +8,11 @@ import { interpreterLabel } from "@/lib/interpreters";
 import {
   DataResource,
   ExecutionEnvironment,
+  PlatformDefaults,
   getProjectResources,
   uploadProjectBundle,
   getExecutionEnvironments,
+  getPlatformDefaults,
 } from "@/lib/api";
 
 export default function CreateAnalysisPage() {
@@ -34,6 +36,9 @@ export default function CreateAnalysisPage() {
   const [file, setFile] = useState<File | null>(null);
   const [buildStrategy, setBuildStrategy] = useState("institutional");
   const [requestedDiskGb, setRequestedDiskGb] = useState("");
+  const [platformDefaults, setPlatformDefaults] = useState<PlatformDefaults | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -47,7 +52,15 @@ export default function CreateAnalysisPage() {
         if (envs.length > 0) setSelectedEnvId(envs[0].id);
       })
       .catch(() => {});
+    getPlatformDefaults().then(setPlatformDefaults).catch(() => {});
   }, [projectId]);
+
+  const defaultDiskGb = platformDefaults
+    ? Math.round(platformDefaults.execution_disk_limit_mb / 1024)
+    : null;
+  const maxDiskGb = platformDefaults
+    ? Math.round(platformDefaults.max_execution_disk_mb / 1024)
+    : null;
 
   const toggleResource = (id: string) => {
     setSelectedResources((prev) =>
@@ -288,9 +301,14 @@ export default function CreateAnalysisPage() {
             type="number"
             min="1"
             step="1"
+            max={maxDiskGb ?? undefined}
             value={requestedDiskGb}
             onChange={(e) => setRequestedDiskGb(e.target.value)}
-            placeholder="Platform default"
+            placeholder={
+              defaultDiskGb
+                ? `Platform default (${defaultDiskGb} GB)`
+                : "Platform default"
+            }
             style={{
               width: "100%",
               padding: "var(--spacing-sm) var(--spacing-md)",
@@ -300,7 +318,10 @@ export default function CreateAnalysisPage() {
             }}
           />
           <div style={{ color: "var(--color-text-secondary)", fontSize: "0.8rem", marginTop: "var(--spacing-xs)" }}>
-            Moderators may adjust this at approval. Build images must fit the platform build limit.
+            Leave blank for the platform default
+            {defaultDiskGb ? ` (${defaultDiskGb} GB)` : ""}. Moderators may adjust
+            this at approval.
+            {maxDiskGb ? ` Maximum: ${maxDiskGb} GB.` : ""}
           </div>
         </div>
 

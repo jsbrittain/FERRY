@@ -13,6 +13,7 @@ from app.api.routes.ai import router as ai_router
 from app.api.routes.environments import router as environments_router
 from app.api.routes.health import router as health_router
 from app.api.routes.me import router as me_router
+from app.api.routes.policy import router as policy_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.resources import router as resources_router
 from app.api.routes.terms import router as terms_router
@@ -106,6 +107,11 @@ app = FastAPI(title="FERRY", lifespan=lifespan)
 app.include_router(health_router, prefix="/api")
 app.include_router(ai_router, prefix="/api")
 app.include_router(me_router, prefix="/api")
+app.include_router(
+    policy_router,
+    prefix="/api",
+    dependencies=[Depends(require_platform_terms_accepted)],
+)
 app.include_router(
     projects_router,
     prefix="/api",

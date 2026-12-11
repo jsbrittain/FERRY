@@ -1,43 +1,55 @@
 ## Governance Overview
 
-FERRY enforces institutional governance through capability-based access control, approval workflows, and a complete audit trail.
+FERRY protects sensitive data by reviewing both the analysis and its results
+before anything leaves the institution. This page explains what that means for
+your work.
 
-### Capability-Based Access
+### Two approval gates
 
-Every action in the platform requires a specific capability:
+1. **Analysis review** — before your bundle can run, a reviewer checks what it
+   does and which data resources it declares.
+2. **Output review** — before results are released to you, a reviewer checks
+   the output set. Approval also releases it.
 
-| Capability | Purpose |
-|---|---|
-| `project.manage` | Create and manage projects |
-| `project.members.manage` | Add or remove project members |
-| `project.resources.manage` | Attach or detach data resources |
-| `bundle.create` | Create and edit Analysis Bundles |
-| `bundle.submit` | Submit bundles for review |
-| `bundle.review` | Approve, reject, or supersede bundles |
-| `execution.run` | Request execution of approved bundles |
-| `output.review` | Approve or reject output sets |
-| `output.release` | Release approved outputs to researchers |
-| `validation.run` | Run advisory validation against representative datasets |
-| `environment.manage` | Manage execution environments |
-| `data.manage` | Manage data resources |
-| `user.manage` | Manage user accounts |
-| `terms.manage` | Publish and manage terms of service |
-| `build.customize` | Use Custom Build strategy for bundles |
+### Release policy
 
-Your account's capabilities depend on your role. Researchers typically have
-`project.manage`, `bundle.create`, `bundle.submit`, `execution.run`, and
-`validation.run`.
+Every output set is checked automatically when execution finishes and again
+immediately before release. The checks are deterministic and run whether or not
+AI assistance is enabled.
 
-### Two-Stage Approval
+| Check | What it looks for | Result |
+|---|---|---|
+| Declared outputs | files not listed in `outputs.yml`, or no declaration provided | Flag |
+| File types | executables, binaries, undeclared archives | Block |
+| Size | a file or the whole set above the platform limit | Block |
+| Table shape | too many rows or columns | Flag |
+| Identifiers | email addresses, phone numbers, postcodes, dates | Flag |
+| Encoded content | long base64-like blocks | Flag |
+| Anomaly | a set much larger than the previous release | Flag |
 
-All analyses pass through two independent approval stages:
+A **flag** is advisory: the release proceeds and the reviewer sees the reason.
+A **block** refuses the release until the output is corrected.
 
-1. **Bundle Approval** — A reviewer checks the analysis code before it can run.
-2. **Output Approval** — A reviewer checks the results before they can be released.
+The report, the policy version and the findings are stored with the output set
+and shown to the reviewer under **Review → Outputs → Release policy**. A
+non-pass result is recorded in the audit trail.
 
-This ensures no code executes and no data leaves without human oversight.
+Opening a pending output set rechecks the policy against the current files and
+the current policy version. The list marks a report from an older policy
+version as needing recheck.
 
-### Terms of Service
+If the bundle does not include an `outputs.yml` declaration, the output set is
+flagged and the reviewer is told the unexpected-file check could not run.
+
+**What you can do**
+
+- Declare outputs in `outputs.yml` at the bundle root.
+- Prefer aggregated tables over row-level records.
+- Avoid embedding identifiers in outputs.
+- Do not produce executables or archives unless the institution has agreed.
+- Keep output size consistent with earlier runs.
+
+### Terms of service
 
 The institution publishes:
 
@@ -46,16 +58,13 @@ The institution publishes:
 
 You must accept the latest version of each before use.
 
-### Audit Trail
+### Audit trail
 
-Every governance action generates an audit event. Events are:
+Every governance action is recorded in the project's Audit tab. Events are
+immutable, attributable to the authenticated user, and project-scoped for
+privacy.
 
-- Immutable and append-only
-- Attributable to the authenticated user
-- Project-scoped for privacy
-- Visible in the Audit Log
-
-### Institutional Publications
+### Institutional publications
 
 The institution publishes:
 

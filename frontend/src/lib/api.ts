@@ -138,6 +138,7 @@ export interface AnalysisBundle {
   description: string;
   resource_identifiers: string[];
   outputs: string[];
+  outputs_declared?: boolean;
   parameters: Record<string, unknown>;
   image_digest?: string;
   resolved_dependencies?: {
@@ -230,6 +231,22 @@ export interface Output {
   created_at: string;
 }
 
+export interface PolicyFinding {
+  rule: string;
+  severity: string;
+  message: string;
+  path?: string | null;
+}
+
+export interface ReleasePolicyReport {
+  version?: string;
+  status?: string;
+  findings?: PolicyFinding[];
+  checked_files?: number;
+  total_bytes?: number;
+  evaluated_at?: string;
+}
+
 export interface OutputSet {
   id: string;
   execution_request_id: string;
@@ -237,6 +254,8 @@ export interface OutputSet {
   status: string;
   release_package_size: number | null;
   rejection_reason?: string | null;
+  policy_report?: ReleasePolicyReport;
+  policy_version?: string;
   outputs: Output[];
   file_count: number;
   requested_by_id?: string;
@@ -254,6 +273,8 @@ export interface OutputSetListItem {
   file_count: number;
   release_package_size: number | null;
   rejection_reason?: string | null;
+  policy_report?: ReleasePolicyReport;
+  policy_version?: string;
   requested_by_id?: string;
   project_name?: string;
   ai_review?: AIOutputSetReview | null;
@@ -395,6 +416,12 @@ export async function getAdminOutputSets(): Promise<OutputSetListItem[]> {
 
 export async function getAdminOutputSet(id: string): Promise<OutputSet> {
   return request<OutputSet>(`/api/admin/output-sets/${id}`);
+}
+
+export async function recheckOutputSetPolicy(id: string): Promise<OutputSet> {
+  return request<OutputSet>(`/api/admin/output-sets/${id}/recheck`, {
+    method: "POST",
+  });
 }
 
 export async function getAdminExecutionRequests(): Promise<ExecutionRequest[]> {
@@ -1134,6 +1161,33 @@ export async function checkResourceTerms(resourceIdentifiers: string[]): Promise
   results: CheckResourceTermsResult[];
 }> {
   return request(`/api/terms/check?resource_ids=${resourceIdentifiers.join(",")}`);
+}
+
+// --- Release policy ----------------------------------------------------------
+
+export interface ReleasePolicyCheck {
+  label: string;
+  result: "flag" | "block";
+  description: string;
+}
+
+export interface ReleasePolicySummary {
+  version: string;
+  checks: ReleasePolicyCheck[];
+}
+
+export function getReleasePolicy(): Promise<ReleasePolicySummary> {
+  return request<ReleasePolicySummary>("/api/release-policy");
+}
+
+export interface PlatformDefaults {
+  execution_disk_limit_mb: number;
+  max_execution_disk_mb: number;
+  max_build_image_mb: number;
+}
+
+export function getPlatformDefaults(): Promise<PlatformDefaults> {
+  return request<PlatformDefaults>("/api/platform-defaults");
 }
 
 // --- AI Status ----------------------------------------------------------------

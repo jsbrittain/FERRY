@@ -28,6 +28,10 @@ import {
   createExecutionRequest,
   updateProjectBundle,
   checkResourceTerms,
+  getReleasePolicy,
+  ReleasePolicySummary,
+  getPlatformDefaults,
+  PlatformDefaults,
 } from "@/lib/api";
 import { formatBundleStatus, bundleStatusStyle } from "@/lib/status";
 import LogViewer from "@/components/LogViewer";
@@ -55,6 +59,12 @@ export default function AnalysisDetailPage() {
   const [projectResources, setProjectResources] = useState<DataResource[]>([]);
   const [selectedResources, setSelectedResources] = useState<string[]>([]);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [releasePolicy, setReleasePolicy] = useState<ReleasePolicySummary | null>(
+    null,
+  );
+  const [platformDefaults, setPlatformDefaults] = useState<PlatformDefaults | null>(
+    null,
+  );
 
   const initializedRef = useRef(false);
 
@@ -322,6 +332,8 @@ export default function AnalysisDetailPage() {
   useEffect(() => {
     if (bundle?.status === "draft") {
       getExecutionEnvironments().then(setEnvironments).catch(() => {});
+      getReleasePolicy().then(setReleasePolicy).catch(() => {});
+      getPlatformDefaults().then(setPlatformDefaults).catch(() => {});
       getProjectResources(projectId)
         .then(setProjectResources)
         .catch(() => {});
@@ -333,6 +345,13 @@ export default function AnalysisDetailPage() {
     () => environments.find((e) => e.id === editEnvId),
     [environments, editEnvId],
   );
+
+  const defaultDiskGb = platformDefaults
+    ? Math.round(platformDefaults.execution_disk_limit_mb / 1024)
+    : null;
+  const maxDiskGb = platformDefaults
+    ? Math.round(platformDefaults.max_execution_disk_mb / 1024)
+    : null;
 
   // Offered by the environment itself: a workflow environment runs Nextflow, a
   // language environment runs its interpreter and a shell. With no environment
@@ -368,7 +387,7 @@ export default function AnalysisDetailPage() {
     }
   }, [bundleFiles.length, entrypointCandidates, editEntrypoint]);
 
-  const handleSaveDraft = async () => {
+  const handleSave = async (close: boolean) => {
     setSavingDraft(true);
     setError(null);
     try {
@@ -386,12 +405,20 @@ export default function AnalysisDetailPage() {
           : undefined,
         resource_identifiers: selectedResources.length > 0 ? selectedResources : undefined,
       });
-      router.push(`/projects/${projectId}/analysis`);
+      if (close) {
+        router.push(`/projects/${projectId}/analysis`);
+      } else {
+        await fetchBundle();
+        setSavingDraft(false);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save draft");
       setSavingDraft(false);
     }
   };
+
+  const handleSaveDraft = () => handleSave(true);
+  const handleSaveOnly = () => handleSave(false);
 
   if (loading) return <div className="card empty-state">Loading...</div>;
   if (error) return <div className="card empty-state">{error}</div>;
@@ -630,6 +657,13 @@ export default function AnalysisDetailPage() {
           <div style={{ display: "flex", gap: "var(--spacing-sm)", marginBottom: "var(--spacing-xs)" }}>
             <button
               className="btn"
+              onClick={handleSaveOnly}
+              disabled={savingDraft}
+            >
+              {savingDraft ? "Saving..." : "Save"}
+            </button>
+            <button
+              className="btn"
               onClick={handleSaveDraft}
               disabled={savingDraft}
             >
@@ -727,9 +761,14 @@ export default function AnalysisDetailPage() {
                 type="number"
                 min="1"
                 step="1"
+                max={maxDiskGb ?? undefined}
                 value={editRequestedDiskGb}
                 onChange={(e) => setEditRequestedDiskGb(e.target.value)}
-                placeholder="Platform default"
+                placeholder={
+                  defaultDiskGb
+                    ? `Platform default (${defaultDiskGb} GB)`
+                    : "Platform default"
+                }
                 style={{
                   width: "150px",
                   padding: "var(--spacing-xs) var(--spacing-sm)",
@@ -738,6 +777,16 @@ export default function AnalysisDetailPage() {
                   fontSize: "0.9rem",
                 }}
               />
+              <div
+                style={{
+                  marginTop: "var(--spacing-xs)",
+                  fontSize: "0.75rem",
+                  color: "var(--color-text-secondary)",
+                }}
+              >
+                Leave blank for the platform default
+                {defaultDiskGb ? ` (${defaultDiskGb} GB)` : ""}.
+              </div>
             </div>
             <div style={{ paddingTop: "1.4rem", fontSize: "0.85rem", color: "var(--color-text-secondary)" }}>
               <span style={{ fontWeight: 600 }}>Approved quota</span>:{" "}
@@ -1366,6 +1415,67 @@ export default function AnalysisDetailPage() {
             </div>
           </div>
         </div>
+
+        {releasePolicy && (
+          <div className="card" style={{ marginBottom: "var(--spacing-lg)" }}>
+            <h3
+              style={{
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                color: "var(--color-text-secondary)",
+                marginBottom: "var(--spacing-sm)",
+              }}
+            >
+              Release policy
+            </h3>
+            <div
+              style={{
+                color: "var(--color-text-secondary)",
+                fontSize: "0.85rem",
+                lineHeight: 1.6,
+              }}
+            >
+              Outputs are checked when execution completes and again immediately
+              before release. The current policy is{" "}
+              <strong>v{releasePolicy.version}</strong>. A <strong>flag</strong>{" "}
+              is advisory; a <strong>block</strong> refuses release.
+            </div>
+            <ul
+              style={{
+                marginTop: "var(--spacing-sm)",
+                paddingLeft: "1.2rem",
+                fontSize: "0.85rem",
+                lineHeight: 1.6,
+              }}
+            >
+              {releasePolicy.checks.map((check) => (
+                <li key={check.label}>
+                  <strong>{check.label}</strong> — {check.description}{" "}
+                  <span
+                    style={{
+                      color: check.result === "block" ? "#c62828" : "#856404",
+                      fontWeight: 600,
+                    }}
+                  >
+                    ({check.result === "block" ? "Block" : "Flag"})
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Link
+              href="/docs/governance-overview#release-policy"
+              style={{
+                color: "var(--color-primary)",
+                textDecoration: "none",
+                fontSize: "0.85rem",
+              }}
+            >
+              Read the full release policy →
+            </Link>
+          </div>
+        )}
 
         <div style={{ display: "flex", gap: "var(--spacing-xl)", marginBottom: "var(--spacing-lg)", color: "var(--color-text-secondary)", fontSize: "0.85rem" }}>
           <div>

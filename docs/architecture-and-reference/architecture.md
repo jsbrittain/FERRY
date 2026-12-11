@@ -677,7 +677,7 @@ An **Analysis Bundle** is a researcher-created artefact that describes an analys
 - the entry point script and interpreter
 - the Data Resources the analysis expects (declared by institutional identifier)
 - CLI arguments
-- the expected outputs
+- the expected outputs (declared in `outputs.yml` at the bundle root)
 - optional configuration parameters
 - an explicit **Build Strategy** (institutional or custom)
 
@@ -710,7 +710,8 @@ AnalysisBundle
 ├── arguments               (CLI arguments string)
 ├── description
 ├── source_path             (bundle store path, set after upload)
-├── outputs                 (JSON list of expected paths)
+├── outputs                 (JSON list of expected paths, from outputs.yml)
+├── outputs_declared        (true when outputs.yml is present, even if empty)
 ├── parameters              (JSON, reserved for future use)
 ├── resource_identifiers    (declared via data_resources relationship)
 ├── build_strategy          ("institutional" | "custom")
@@ -1052,6 +1053,8 @@ When an Output Set is **Released**, the platform creates a ZIP archive containin
 The Release Package is the sole delivery mechanism to researchers. Individual output files are never downloaded separately. Moderators retain the ability to inspect individual artefacts via the admin interface.
 
 The working artefacts on disk (produced by the executor) and the Release Package (the researcher-facing distribution) are kept distinct.
+
+Every Output Set is evaluated by the deterministic release policy at registration and again immediately before the package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown to the reviewer. A block refuses release; a flag is advisory; a non-pass result emits `output_set.policy_flagged`. If the bundle has no `outputs.yml` declaration, the report carries a `missing_outputs_declaration` flag so the reviewer knows the unexpected-file check could not run. Opening a pending Output Set re-evaluates the policy (`stage="review"`), so a report recorded by an older worker image or policy version cannot be mistaken for the current result; the list marks a report whose policy version differs from the current version as needing recheck.
 
 For task-oriented guidance on output governance, see the [Researcher Guide](../user-guides/researcher.md#outputs) and [Moderator Guide](../user-guides/moderator.md#reviewing-output-sets).
 

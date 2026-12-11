@@ -22,6 +22,7 @@ from app.models.build_request import BuildRequest
 from app.models.capability import Capability
 from app.models.data_resource import DataResource
 from app.models.execution_environment import ExecutionEnvironment
+from app.models.output_set import OutputSet, OutputSetStatus
 from app.models.platform_setting import SettingKey
 from app.models.user import User
 from app.schemas.ai_bundle_review import AIBundleReviewRead
@@ -48,6 +49,7 @@ from app.schemas.output_set import (
 from app.schemas.platform_setting import PlatformSettingRead, PlatformSettingUpdate
 from app.schemas.terms import TermsOfServicePublish, TermsOfServiceRead
 from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.services import output_service
 from app.services.ai_review_service import (
     get_output_set_review,
     perform_output_set_review,
@@ -69,6 +71,7 @@ from app.services.execution_request_service import (
     request_to_read,
 )
 from app.services.notification_triggers import trigger_output_released_notifications
+from app.services.output_policy_service import evaluate_output_set
 from app.services.output_service import get_output
 from app.services.output_set_service import (
     build_output_zip,
@@ -245,6 +248,7 @@ def list_bundles(
             description=b.description,
             resource_identifiers=get_resource_identifiers(b),
             outputs=b.outputs,
+            outputs_declared=b.outputs_declared,
             parameters=b.parameters,
             build_strategy=b.build_strategy,
             build_status=b.build_status,
@@ -298,6 +302,7 @@ def get_bundle(
         description=bundle.description,
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
+        outputs_declared=bundle.outputs_declared,
         parameters=bundle.parameters,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
@@ -524,6 +529,8 @@ def list_admin_output_sets(
                 file_count=len(s.outputs) if s.outputs else 0,
                 release_package_size=s.release_package_size,
                 rejection_reason=s.rejection_reason,
+                policy_report=s.policy_report or {},
+                policy_version=s.policy_version or "",
                 requested_by_id=req.requested_by_id if req else None,
                 project_name=req.project.name if req and req.project else "",
                 created_at=s.created_at,
@@ -538,22 +545,7 @@ def list_admin_output_sets(
     return result
 
 
-@router.get(
-    "/admin/output-sets/{output_set_id}",
-    response_model=OutputSetRead,
-)
-def get_admin_output_set(
-    output_set_id: str,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _require_capability(current_user, Capability.OUTPUT_REVIEW)
-    output_set = get_output_set(db, output_set_id)
-    if output_set is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Output set not found",
-        )
+def _output_set_to_read(db: Session, output_set: OutputSet) -> OutputSetRead:
     outputs = list_outputs_by_set(db, output_set.id)
     req = output_set.execution_request
     ai_review = get_output_set_review(db, output_set.id)
@@ -564,6 +556,8 @@ def get_admin_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -582,6 +576,64 @@ def get_admin_output_set(
             AIOutputSetReviewRead.model_validate(ai_review) if ai_review else None
         ),
     )
+
+
+@router.get(
+    "/admin/output-sets/{output_set_id}",
+    response_model=OutputSetRead,
+)
+def get_admin_output_set(
+    output_set_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_capability(current_user, Capability.OUTPUT_REVIEW)
+    output_set = get_output_set(db, output_set_id)
+    if output_set is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Output set not found",
+        )
+    return _output_set_to_read(db, output_set)
+
+
+@router.post(
+    "/admin/output-sets/{output_set_id}/recheck",
+    response_model=OutputSetRead,
+)
+def post_recheck_output_set(
+    output_set_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Re-evaluate the release policy against the current files.
+
+    The registration report is produced by whichever worker image ran the
+    execution. A reviewer opening a pending set must see the policy as it is
+    now, not as that worker happened to record it.
+    """
+    _require_capability(current_user, Capability.OUTPUT_REVIEW)
+    output_set = get_output_set(db, output_set_id)
+    if output_set is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Output set not found",
+        )
+    if output_set.status != OutputSetStatus.PENDING_REVIEW:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only output sets awaiting review can be rechecked",
+        )
+    evaluate_output_set(
+        db,
+        output_set,
+        root=output_service.OUTPUT_ROOT / str(output_set.execution_request_id),
+        stage="review",
+        actor_id=current_user.id,
+    )
+    db.commit()
+    db.refresh(output_set)
+    return _output_set_to_read(db, output_set)
 
 
 @router.get(
@@ -615,6 +667,8 @@ def list_admin_execution_request_outputs(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -695,7 +749,7 @@ def post_admin_approve_output_set(
             detail="You cannot moderate your own work",
         )
     try:
-        approve_and_release_output_set(db, output_set)
+        approve_and_release_output_set(db, output_set, actor_id=current_user.id)
     except (ValueError, OSError) as e:
         db.rollback()
         raise HTTPException(
@@ -743,6 +797,8 @@ def post_admin_approve_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -823,6 +879,8 @@ def post_admin_reject_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -874,6 +932,8 @@ def post_output_set_ai_review(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -936,6 +996,7 @@ def post_bundle_ai_review(
         description=bundle.description,
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
+        outputs_declared=bundle.outputs_declared,
         parameters=bundle.parameters,
         build_strategy=bundle.build_strategy,
         build_status=bundle.build_status,
@@ -1284,6 +1345,7 @@ def _admin_bundle_to_read(
         description=bundle.description,
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
+        outputs_declared=bundle.outputs_declared,
         parameters=bundle.parameters,
         images=bundle.images or [],
         image_platforms=bundle.image_platforms or {},
