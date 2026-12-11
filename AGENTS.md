@@ -351,7 +351,7 @@ Capability vocabulary (defined in `app.models.capability.Capability` enum):
 | `build.customize` | Use Custom Build strategy for analysis bundles |
 | `governance.self_regulate` | Bypass self-moderation prevention |
 
-The `capabilities` table is materialised from the enum during seeding (the enum is authoritative). `UserCapability` records are copied from role templates at user creation and become independent thereafter.
+The `capabilities` table is materialised from the enum during seeding (the enum is authoritative). Role-derived capabilities are computed at runtime from the user's current role assignments; `user_capabilities` stores only explicitly granted advanced capabilities (such as `build.customize`).
 
 #### Project Membership
 
@@ -403,7 +403,13 @@ A database trigger (`audit_events_no_update_delete`) refuses `UPDATE` and
 `DELETE`; verification is `python -m app.cli verify-audit-chain`, which walks the
 chain and reports the first divergence. The chain detects tampering rather than
 preventing it: a database owner can disable the trigger and recompute the whole
-chain, so checkpoints signed outside the database remain future work.
+chain. The ledger is therefore anchored outside the database:
+`make anchor-audit` signs the current head with a key held by the maintenance
+account, and `make verify-audit-anchor` verifies the signature and the chain.
+Schedule the anchor daily and point `FERRY_AUDIT_ANCHOR_DIR` at off-host or
+write-once storage. A database owner can recompute the chain but cannot
+reproduce the signature without the key. Audit queries order by
+`(occurred_at, sequence)` so pagination is stable.
 
 The model and service are defined in `app.models.audit_event`,
 `app.services.audit_service` and `app.services.audit_chain`.
@@ -494,6 +500,10 @@ Output events record the governance lifecycle of execution results. Approval is 
 User creation is an institutional act with security implications. User administration events are not project-scoped.
 
 - `user.created`
+- `user.role.changed`
+- `user.capability.granted`
+- `user.capability.revoked`
+- `user.password.changed`
 
 #### Terms
 
@@ -734,26 +744,31 @@ The homepage and navigation surface are organised around institutional responsib
 
 ### Runtime Capability Derivation
 
-Capabilities are assigned at user creation time by copying from the role's capability template:
+Capabilities are derived at runtime from the user's current role assignments. A
+user with multiple roles receives the union of their templates;
+`user_capabilities` stores only advanced capabilities granted explicitly beyond
+those templates.
 
-```python
-for cap in role.default_capabilities:
-    user_capabilities.append(UserCapability(user=user, capability=cap))
-```
+`python -m app.cli role-capabilities` prints the table from
+`auth_framework_seeder._ROLE_CAPABILITY_MAP`, which is the source of truth.
 
-After creation, capabilities become independent of the role. Changing a user's role does **not** alter existing capabilities. An administrator must explicitly add or remove capabilities through the user management UI.
+| Role | Capabilities |
+|------|--------------|
+| researcher | `bundle.create`, `bundle.submit`, `execution.run` |
+| moderator | `bundle.review`, `output.review`, `output.release` |
+| maintainer | `project.manage`, `project.members.manage`, `project.resources.manage`, `environment.manage`, `data.manage`, `user.read`, `execution.cancel` |
+| admin | `user.manage`, `user.read`, `terms.manage`, `settings.manage`, `execution.cancel`, `execution.read`, `audit.read`, `environment.manage`, `data.manage` |
 
-This design means:
-- Role templates are a **seeding convenience**, not an authorisation mechanism.
-- The `UserCapability` records in the database are the source of truth for what a user can do.
-- An administrator can grant individual capabilities beyond the role template (e.g., giving a researcher `build.customize` for a specific project).
+Changing a role takes effect immediately and is audited (`user.role.changed`);
+granting or revoking an advanced capability is audited
+(`user.capability.granted` / `user.capability.revoked`). `build.customize` and
+`governance.self_regulate` are not in any role template and are grant-only.
 
 ### Advanced Permissions
 
 The `build.customize` capability is a separate, grantable permission that controls access to the Custom Build strategy. It is:
 
-- Assigned to `maintainer` and `admin` roles by default.
-- Grantable to individual users (including researchers) through the user management UI.
+- Not assigned to any role by default; it is granted explicitly to individual users.
 - Enforced at the API layer — users without it see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
 
 This pattern (a capability that is not part of the standard role template) establishes the model for future advanced permissions.

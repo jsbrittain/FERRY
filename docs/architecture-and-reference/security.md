@@ -181,6 +181,24 @@ over its contents linked to the previous event, so an edited or removed event
 breaks the chain. A database trigger refuses `UPDATE` and `DELETE`. Verify with
 `python -m app.cli verify-audit-chain`, which reports the first divergence.
 
+Privilege changes are audited: `user.role.changed`, `user.capability.granted`,
+`user.capability.revoked` and `user.password.changed`. Query pagination orders
+by `(occurred_at, sequence)`, so equal timestamps cannot reorder across pages.
+
+The ledger can be anchored outside the database:
+
+```bash
+make anchor-audit          # sign the current ledger head
+make verify-audit-anchor   # verify the signature and the chain
+```
+
+Anchors and the signing key live in the maintenance account
+(`~/.config/ferry/audit-anchors`, `audit-anchor-key.pem`). Point
+`FERRY_AUDIT_ANCHOR_DIR` at off-host or write-once storage and schedule
+`make anchor-audit` daily (cron or a systemd timer). An anchor makes a
+wholesale chain rewrite detectable: a database owner can recompute the chain
+but cannot reproduce the signature without the key.
+
 This detects tampering rather than preventing it: a database owner can disable
 the trigger and recompute the chain. Closing that gap requires checkpoints
 signed with a key held outside the database, which is future work.

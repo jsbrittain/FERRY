@@ -1,5 +1,6 @@
 import pytest
 
+from app.models.audit_event import AuditEvent
 from app.models.data_resource import DataResource
 
 
@@ -216,6 +217,44 @@ class TestAdminUsers:
         assert response.status_code == 200
 
         assert researcher_client.get("/api/me").status_code == 401
+
+    def test_privilege_changes_are_audited(self, client, db_session, researcher_user):
+        def event_types():
+            db_session.expire_all()
+            return {
+                event.event_type.value
+                for event in db_session.query(AuditEvent)
+                .filter(AuditEvent.resource_id == researcher_user.id)
+                .all()
+            }
+
+        response = client.put(
+            f"/api/admin/users/{researcher_user.id}",
+            json={"roles": ["moderator"]},
+        )
+        assert response.status_code == 200
+        assert "user.role.changed" in event_types()
+
+        response = client.put(
+            f"/api/admin/users/{researcher_user.id}",
+            json={"advanced_capabilities": ["build.customize"]},
+        )
+        assert response.status_code == 200
+        assert "user.capability.granted" in event_types()
+
+        response = client.put(
+            f"/api/admin/users/{researcher_user.id}",
+            json={"advanced_capabilities": []},
+        )
+        assert response.status_code == 200
+        assert "user.capability.revoked" in event_types()
+
+        response = client.put(
+            f"/api/admin/users/{researcher_user.id}",
+            json={"password": "another-strong-pass"},
+        )
+        assert response.status_code == 200
+        assert "user.password.changed" in event_types()
 
     def test_create_user_duplicate_email(self, client, admin_user):
         response = client.post(

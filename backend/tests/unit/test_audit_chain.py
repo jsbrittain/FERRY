@@ -98,3 +98,29 @@ class TestVerifyChain:
         report = verify_chain(events)
         assert not report.ok
         assert "sequence" in report.problem
+
+
+class TestAnchoredChain:
+    def test_matching_anchor_is_accepted(self):
+        events = _chain(3)
+        report = verify_chain(
+            events,
+            expected_sequence=2,
+            expected_hash=events[1].event_hash,
+        )
+        assert report.ok
+
+    def test_mismatched_anchor_is_reported(self):
+        events = _chain(3)
+        report = verify_chain(
+            events,
+            expected_sequence=2,
+            expected_hash="0" * 64,
+        )
+        assert not report.ok
+        assert "anchored hash" in report.problem
+
+    def test_anchor_outside_the_ledger_is_reported(self):
+        report = verify_chain(_chain(2), expected_sequence=5, expected_hash="x")
+        assert not report.ok
+        assert "not in the ledger" in report.problem
