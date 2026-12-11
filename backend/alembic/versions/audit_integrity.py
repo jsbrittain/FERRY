@@ -40,7 +40,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index(
-        "ix_audit_events_occurred_at_sequence", table_name="audit_events"
-    )
+    op.drop_index("ix_audit_events_occurred_at_sequence", table_name="audit_events")
     # Enum values are intentionally retained.
