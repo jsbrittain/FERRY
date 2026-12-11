@@ -13,7 +13,6 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 # volume.
 CREDENTIAL_DIR="${FERRY_BACKUP_CREDENTIAL_DIR:-${HOME:-/root}/.config/ferry}"
 AGE_KEY_FILE="${BACKUP_KEY_FILE:-${CREDENTIAL_DIR}/backup.agekey}"
-PASSPHRASE_FILE="${BACKUP_PASSPHRASE_FILE:-${CREDENTIAL_DIR}/backup.passphrase}"
 
 # Archives are institutional state: keep them private to the orchestrating user.
 umask 077
@@ -44,31 +43,18 @@ die() {
 echo "=== FERRY Backup ==="
 
 # ── Encryption method ────────────────────────────────────────────────────────
-# age is preferred: it is a purpose-built file encryption tool with small,
-# auditable key material. openssl is present on every supported host, so it is
-# the guaranteed path. Backups are never written unencrypted.
-ENCRYPTION="${BACKUP_ENCRYPTION:-}"
-if [ -z "$ENCRYPTION" ]; then
-  if command -v age >/dev/null 2>&1; then
-    ENCRYPTION=age
-  elif command -v openssl >/dev/null 2>&1; then
-    ENCRYPTION=openssl
-  else
-    die "neither 'age' nor 'openssl' is available; refusing to write an unencrypted backup."
-  fi
+# age is required. It is a purpose-built file encryption tool whose output is
+# authenticated; the previous openssl fallback used unauthenticated CBC, so it
+# is no longer accepted for new archives. Existing openssl archives can still
+# be verified and restored by restore.sh, which warns when it meets one.
+if [ -n "${BACKUP_ENCRYPTION:-}" ] && [ "$BACKUP_ENCRYPTION" != "age" ]; then
+  die "BACKUP_ENCRYPTION must be 'age'; unauthenticated backups are not supported."
 fi
-
-case "$ENCRYPTION" in
-  age)
-    command -v age >/dev/null 2>&1 || die "BACKUP_ENCRYPTION=age but 'age' is not installed."
-    ;;
-  openssl)
-    command -v openssl >/dev/null 2>&1 || die "BACKUP_ENCRYPTION=openssl but 'openssl' is not installed."
-    ;;
-  *)
-    die "BACKUP_ENCRYPTION must be 'age' or 'openssl' (got '$ENCRYPTION'). Unencrypted backups are not supported."
-    ;;
-esac
+command -v age >/dev/null 2>&1 \
+  || die "'age' is required (install the 'age' package). Unauthenticated backups are not supported."
+command -v age-keygen >/dev/null 2>&1 \
+  || die "'age-keygen' is required (install the 'age' package)."
+ENCRYPTION=age
 
 _ensure_credential_dir() {
   mkdir -p "$CREDENTIAL_DIR"
@@ -78,8 +64,6 @@ _ensure_credential_dir() {
 _ensure_age_identity() {
   _ensure_credential_dir
   if [ ! -f "$AGE_KEY_FILE" ]; then
-    command -v age-keygen >/dev/null 2>&1 \
-      || die "age-keygen is required to create $AGE_KEY_FILE (install the 'age' package)."
     (umask 077; age-keygen -o "$AGE_KEY_FILE" >/dev/null 2>&1)
     chmod 600 "$AGE_KEY_FILE"
     KEY_CREATED=true
@@ -88,23 +72,8 @@ _ensure_age_identity() {
   [ -n "$AGE_RECIPIENT" ] || die "could not read a public key from $AGE_KEY_FILE."
 }
 
-_ensure_passphrase() {
-  _ensure_credential_dir
-  if [ ! -f "$PASSPHRASE_FILE" ]; then
-    (umask 077; openssl rand -base64 48 > "$PASSPHRASE_FILE")
-    chmod 600 "$PASSPHRASE_FILE"
-    KEY_CREATED=true
-  fi
-  [ -s "$PASSPHRASE_FILE" ] || die "passphrase file $PASSPHRASE_FILE is empty."
-}
-
-if [ "$ENCRYPTION" = age ]; then
-  _ensure_age_identity
-  ARCHIVE="${BACKUP_DIR}/ferry_${TIMESTAMP}.tar.gz.age"
-else
-  _ensure_passphrase
-  ARCHIVE="${BACKUP_DIR}/ferry_${TIMESTAMP}.tar.gz.enc"
-fi
+_ensure_age_identity
+ARCHIVE="${BACKUP_DIR}/ferry_${TIMESTAMP}.tar.gz.age"
 
 mkdir -p "$BACKUP_DIR"
 
@@ -148,16 +117,7 @@ fi
 
 # ── Encrypt ──────────────────────────────────────────────────────────────────
 echo "Encrypting archive (${ENCRYPTION})..."
-if [ "$ENCRYPTION" = age ]; then
-  tar czf - -C "$STAGE" . | age --encrypt --recipient "$AGE_RECIPIENT" --output "$ARCHIVE"
-else
-  # pbkdf2 with a high iteration count resists offline guessing of a weak
-  # passphrase; the generated passphrase is 48 random bytes, so this is defence
-  # in depth rather than the primary control.
-  tar czf - -C "$STAGE" . \
-    | openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
-        -pass "file:${PASSPHRASE_FILE}" -out "$ARCHIVE"
-fi
+tar czf - -C "$STAGE" . | age --encrypt --recipient "$AGE_RECIPIENT" --output "$ARCHIVE"
 
 # Assert the archive is genuinely encrypted. '1f 8b' is a gzip header, which is
 # what an unencrypted archive would start with.
@@ -177,12 +137,8 @@ find "$BACKUP_DIR" -maxdepth 1 -type f \
 if [ "$KEY_CREATED" = true ]; then
   echo ""
   echo "A new backup key was generated:"
-  if [ "$ENCRYPTION" = age ]; then
-    echo "  Identity:  ${AGE_KEY_FILE}"
-    echo "  Recipient: ${AGE_RECIPIENT}"
-  else
-    echo "  Passphrase file: ${PASSPHRASE_FILE}"
-  fi
+  echo "  Identity:  ${AGE_KEY_FILE}"
+  echo "  Recipient: ${AGE_RECIPIENT}"
   echo ""
   echo "Store this key separately from the backups. Without it, no archive"
   echo "produced by this installation can be restored."

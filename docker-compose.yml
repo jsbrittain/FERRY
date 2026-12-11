@@ -3,7 +3,7 @@ name: ferry
 services:
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
     restart: unless-stopped
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -24,7 +24,7 @@ services:
       - internal
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command: redis-server --requirepass ${REDIS_PASSWORD:?}
     volumes:
@@ -47,7 +47,7 @@ services:
   ollama:
     profiles:
       - ai
-    image: ollama/ollama:latest
+    image: ollama/ollama:latest@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     restart: unless-stopped
     healthcheck:
       # The ollama image is distroless and ships no curl.  Query the running
@@ -71,7 +71,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-      target: development
+      target: ${FERRY_BACKEND_TARGET:-development}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -197,7 +197,7 @@ services:
       - frontend
 
   reverse-proxy:
-    image: caddy:2.11.9-alpine
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     ports:
       - "80:80"

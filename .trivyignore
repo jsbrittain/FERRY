@@ -1,0 +1,8 @@
+# Trivy exceptions, reviewed with each change.
+#
+# CVE-2025-47273 (setuptools): the python:3.11-slim base layer ships setuptools
+# 70.3.0, and the build upgrades it to 84.2.1 in the final filesystem. Trivy can
+# report the shadowed base-layer metadata. Verified in the built image:
+#   find /usr -name 'setuptools-70.3.0.dist-info'   # no match
+#   find /usr -name 'setuptools-84.2.1.dist-info'   # present
+CVE-2025-47273

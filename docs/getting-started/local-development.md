@@ -35,6 +35,15 @@ make build SVC=frontend   # rebuild and restart the frontend only
 make build SVC=backend    # rebuild and restart the backend only
 ```
 
+Deployment builds the **production** backend image (runtime dependencies only);
+`bootstrap.sh` selects it. `make ci` builds the **development** target so the
+running container also carries the test tooling. To rebuild a development
+backend explicitly:
+
+```bash
+FERRY_BACKEND_TARGET=development make build SVC=backend
+```
+
 The frontend runs on Node 24 (`.nvmrc`, and `frontend/Dockerfile`). Use it for
 anything you run from `frontend/` — `npm ci`, the Playwright suite, a local
 `next dev`. Next 16 requires Node 20.9 or later, and the container is not the

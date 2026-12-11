@@ -103,6 +103,7 @@ case "$KIND" in
     command -v openssl >/dev/null 2>&1 || die "'openssl' is required to decrypt this archive."
     [ -f "$PASSPHRASE_FILE" ] \
       || die "backup passphrase not found at ${PASSPHRASE_FILE}. Copy the passphrase file used when the backup was created, or set BACKUP_PASSPHRASE_FILE."
+    echo "WARNING: this archive uses the removed openssl fallback; it is not authenticated." >&2
     ;;
   plain)
     echo ""

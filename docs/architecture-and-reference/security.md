@@ -194,9 +194,12 @@ and the administrator password), released output packages, and uploaded
 analysis code. It is treated as institutional secret material, not as an
 operational artefact:
 
-- **Encrypted at rest.** `scripts/backup.sh` encrypts every archive with `age`
-  when available, falling back to `openssl` with `pbkdf2`. There is no
-  plaintext mode; the script refuses to keep an archive that is not encrypted.
+- **Encrypted at rest.** `scripts/backup.sh` encrypts every archive with `age`,
+  whose output is authenticated. There is no plaintext mode and no
+  unauthenticated fallback; the script refuses to run without `age`. Archives
+  created by older installations with the removed `openssl` fallback can still
+  be verified and restored, but `restore.sh` warns that they are not
+  authenticated.
 - **Key separated from data.** The key lives in the maintenance account's home
   directory, outside both the archive and the backup directory. Storing it with
   the archive would provide no confidentiality, because the archive holds

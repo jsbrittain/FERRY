@@ -42,28 +42,22 @@ pass() { echo "  [PASS] $*"; }
 fail() { echo "  [FAIL] $*" >&2; exit 1; }
 
 newest_archive() {
-  find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'ferry_*.tar.gz.enc' -o -name 'ferry_*.tar.gz.age' \) \
+  find "$BACKUP_DIR" -maxdepth 1 -type f -name 'ferry_*.tar.gz.age' \
     -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-
 }
 
-# Decrypt an archive to stdout. The mode and key are chosen by the caller.
+# Decrypt an archive to stdout.
 decrypt_archive() {
-  local archive="$1" mode="$2"
-  case "$mode" in
-    openssl) openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
-               -pass "file:${FERRY_BACKUP_CREDENTIAL_DIR}/backup.passphrase" -in "$archive" ;;
-    age) age --decrypt --identity "${FERRY_BACKUP_CREDENTIAL_DIR}/backup.agekey" "$archive" ;;
-    *) fail "unknown archive mode: $mode" ;;
-  esac
+  local archive="$1"
+  age --decrypt --identity "${FERRY_BACKUP_CREDENTIAL_DIR}/backup.agekey" "$archive"
 }
 
 check_archive() {
-  local mode="$1"
   local archive
   archive="$(newest_archive)"
   [ -n "$archive" ] && [ -f "$archive" ] || fail "no archive produced by backup.sh"
 
-  echo "Archive: $archive (${mode})"
+  echo "Archive: $archive (age)"
 
   local perms
   perms="$(stat -c '%a' "$archive")"
@@ -77,7 +71,7 @@ check_archive() {
   pass "not a plaintext gzip"
 
   local listing
-  listing="$(decrypt_archive "$archive" "$mode" | tar tzf -)"
+  listing="$(decrypt_archive "$archive" | tar tzf -)"
   echo "$listing" | grep -qx './postgres.sql' || fail "archive has no postgres.sql"
   echo "$listing" | grep -qx './data.tar.gz' || fail "archive has no data.tar.gz"
   pass "contains the database dump and data tarball"
@@ -87,10 +81,10 @@ check_archive() {
   fi
   pass "execution scratch excluded"
 
-  # The key must not travel with the archive, whatever the mode.
+  # The key must not travel with the archive.
   local key_name
   key_name="$(ls "$FERRY_BACKUP_CREDENTIAL_DIR")"
-  if decrypt_archive "$archive" "$mode" | tar tzf - | grep -q "$key_name"; then
+  if decrypt_archive "$archive" | tar tzf - | grep -q "$key_name"; then
     fail "the backup key is inside the archive"
   fi
   pass "key is not inside the archive"
@@ -102,7 +96,7 @@ check_archive() {
   # Restore the dump into a clean database: proof the payload is usable, without
   # touching the running platform.
   local drop_file="$WORK/postgres.sql"
-  decrypt_archive "$archive" "$mode" | tar xzOf - ./postgres.sql > "$drop_file"
+  decrypt_archive "$archive" | tar xzOf - ./postgres.sql > "$drop_file"
   docker rm -f "$PG_CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$PG_CONTAINER" \
     -e POSTGRES_PASSWORD=selftest -e POSTGRES_DB=postgres \
@@ -143,25 +137,14 @@ check_archive() {
   pass "dump restores into a clean database (${users} users, schema ${revision})"
 }
 
-echo "=== Backup self-test (openssl) ==="
-if ! BACKUP_ENCRYPTION=openssl ./scripts/backup.sh > "$WORK/backup.log" 2>&1; then
+echo "=== Backup self-test (age) ==="
+command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1 \
+  || fail "age and age-keygen are required (install the 'age' package)"
+if ! ./scripts/backup.sh > "$WORK/backup.log" 2>&1; then
   cat "$WORK/backup.log" >&2
-  fail "backup.sh failed (openssl)"
+  fail "backup.sh failed"
 fi
-check_archive openssl
-
-if command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1; then
-  echo ""
-  echo "=== Backup self-test (age) ==="
-  if ! BACKUP_ENCRYPTION=age ./scripts/backup.sh > "$WORK/backup.log" 2>&1; then
-    cat "$WORK/backup.log" >&2
-    fail "backup.sh failed (age)"
-  fi
-  check_archive age
-else
-  echo ""
-  echo "age is not installed; only the openssl path was exercised."
-fi
+check_archive
 
 echo ""
 echo "=== Backup self-test passed ==="

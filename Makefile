@@ -398,10 +398,11 @@ prune:
 # default target is the Multipass VM, which a CI runner does not have.
 ci:
 	@echo "FERRY_TARGET=native" > .ferry-context
-	./scripts/init-config.sh
-	./scripts/platform.sh run ./scripts/bootstrap.sh
-	./scripts/platform.sh run ./scripts/seed-institution.sh
-	./scripts/platform.sh run ./scripts/seed-personas.sh
+	@export FERRY_BACKEND_TARGET=development; \
+	./scripts/init-config.sh; \
+	./scripts/platform.sh run ./scripts/bootstrap.sh; \
+	./scripts/platform.sh run ./scripts/seed-institution.sh; \
+	./scripts/platform.sh run ./scripts/seed-personas.sh; \
 	./scripts/platform.sh run ./scripts/seed-developer.sh
 
 # Destroy all CI resources (volumes + .env).

@@ -26,6 +26,11 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
+# Deployment builds the production backend image (runtime dependencies only).
+# CI and local development set FERRY_BACKEND_TARGET=development so the running
+# container also carries the test tooling.
+export FERRY_BACKEND_TARGET="${FERRY_BACKEND_TARGET:-production}"
+
 # Materialise runtime environment from execution context.
 # Ensures PUBLIC_URL_HOST is available for docker compose --env-file.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
