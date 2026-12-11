@@ -490,7 +490,7 @@ Execution events record the externally significant outcomes of running approved 
 
 Output events record the governance lifecycle of execution results. Approval is the human governance decision; it also performs the release, so `output_set.approved` and `output_set.released` are emitted together for one action. The separate release operation is retained internally in case the governance model is split again.
 
-Every Output Set is also checked by a deterministic release policy at registration and again immediately before the release package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown in the review panel. A block refuses release; a flag is advisory. A non-pass result emits `output_set.policy_flagged` with the rules that fired.
+Every Output Set is also checked by a deterministic release policy at registration and again immediately before the release package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown in the review panel. A block refuses release; a flag is advisory. A non-pass result emits `output_set.policy_flagged` with the rules that fired. Opening a pending Output Set re-evaluates the policy (`stage="review"`) so a report recorded by an older worker image or policy version is not mistaken for the current result. If the bundle has no `outputs.yml`, the report carries `missing_outputs_declaration`.
 
 - `output_set.created`
 - `output_set.approved`
@@ -557,6 +557,7 @@ Every `/api/admin/*` endpoint enforces a capability check. The requirements are:
 | `POST /admin/bundles/{id}/approve`, `/reject` | `bundle.review` |
 | `POST /admin/bundles/{id}/supersede` | `bundle.review` (unless owner) |
 | `POST /admin/output-sets/{id}/approve`, `/reject` | `output.review` |
+| `POST /admin/output-sets/{id}/recheck` | `output.review` |
 
 Approval also creates the release package and releases the output set; there is no separate public release endpoint.
 

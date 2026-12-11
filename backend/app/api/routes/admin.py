@@ -22,6 +22,7 @@ from app.models.build_request import BuildRequest
 from app.models.capability import Capability
 from app.models.data_resource import DataResource
 from app.models.execution_environment import ExecutionEnvironment
+from app.models.output_set import OutputSet, OutputSetStatus
 from app.models.platform_setting import SettingKey
 from app.models.user import User
 from app.schemas.ai_bundle_review import AIBundleReviewRead
@@ -48,6 +49,7 @@ from app.schemas.output_set import (
 from app.schemas.platform_setting import PlatformSettingRead, PlatformSettingUpdate
 from app.schemas.terms import TermsOfServicePublish, TermsOfServiceRead
 from app.schemas.user import UserCreate, UserRead, UserUpdate
+from app.services import output_service
 from app.services.ai_review_service import (
     get_output_set_review,
     perform_output_set_review,
@@ -69,6 +71,7 @@ from app.services.execution_request_service import (
     request_to_read,
 )
 from app.services.notification_triggers import trigger_output_released_notifications
+from app.services.output_policy_service import evaluate_output_set
 from app.services.output_service import get_output
 from app.services.output_set_service import (
     build_output_zip,
@@ -542,22 +545,7 @@ def list_admin_output_sets(
     return result
 
 
-@router.get(
-    "/admin/output-sets/{output_set_id}",
-    response_model=OutputSetRead,
-)
-def get_admin_output_set(
-    output_set_id: str,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    _require_capability(current_user, Capability.OUTPUT_REVIEW)
-    output_set = get_output_set(db, output_set_id)
-    if output_set is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Output set not found",
-        )
+def _output_set_to_read(db: Session, output_set: OutputSet) -> OutputSetRead:
     outputs = list_outputs_by_set(db, output_set.id)
     req = output_set.execution_request
     ai_review = get_output_set_review(db, output_set.id)
@@ -588,6 +576,64 @@ def get_admin_output_set(
             AIOutputSetReviewRead.model_validate(ai_review) if ai_review else None
         ),
     )
+
+
+@router.get(
+    "/admin/output-sets/{output_set_id}",
+    response_model=OutputSetRead,
+)
+def get_admin_output_set(
+    output_set_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_capability(current_user, Capability.OUTPUT_REVIEW)
+    output_set = get_output_set(db, output_set_id)
+    if output_set is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Output set not found",
+        )
+    return _output_set_to_read(db, output_set)
+
+
+@router.post(
+    "/admin/output-sets/{output_set_id}/recheck",
+    response_model=OutputSetRead,
+)
+def post_recheck_output_set(
+    output_set_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Re-evaluate the release policy against the current files.
+
+    The registration report is produced by whichever worker image ran the
+    execution. A reviewer opening a pending set must see the policy as it is
+    now, not as that worker happened to record it.
+    """
+    _require_capability(current_user, Capability.OUTPUT_REVIEW)
+    output_set = get_output_set(db, output_set_id)
+    if output_set is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Output set not found",
+        )
+    if output_set.status != OutputSetStatus.PENDING_REVIEW:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only output sets awaiting review can be rechecked",
+        )
+    evaluate_output_set(
+        db,
+        output_set,
+        root=output_service.OUTPUT_ROOT / str(output_set.execution_request_id),
+        stage="review",
+        actor_id=current_user.id,
+    )
+    db.commit()
+    db.refresh(output_set)
+    return _output_set_to_read(db, output_set)
 
 
 @router.get(

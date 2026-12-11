@@ -1054,7 +1054,7 @@ The Release Package is the sole delivery mechanism to researchers. Individual ou
 
 The working artefacts on disk (produced by the executor) and the Release Package (the researcher-facing distribution) are kept distinct.
 
-Every Output Set is evaluated by the deterministic release policy at registration and again immediately before the package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown to the reviewer. A block refuses release; a flag is advisory; a non-pass result emits `output_set.policy_flagged`. If the bundle has no `outputs.yml` declaration, the report carries a `missing_outputs_declaration` flag so the reviewer knows the unexpected-file check could not run.
+Every Output Set is evaluated by the deterministic release policy at registration and again immediately before the package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown to the reviewer. A block refuses release; a flag is advisory; a non-pass result emits `output_set.policy_flagged`. If the bundle has no `outputs.yml` declaration, the report carries a `missing_outputs_declaration` flag so the reviewer knows the unexpected-file check could not run. Opening a pending Output Set re-evaluates the policy (`stage="review"`), so a report recorded by an older worker image or policy version cannot be mistaken for the current result; the list marks a report whose policy version differs from the current version as needing recheck.
 
 For task-oriented guidance on output governance, see the [Researcher Guide](../user-guides/researcher.md#outputs) and [Moderator Guide](../user-guides/moderator.md#reviewing-output-sets).
 

@@ -418,6 +418,12 @@ export async function getAdminOutputSet(id: string): Promise<OutputSet> {
   return request<OutputSet>(`/api/admin/output-sets/${id}`);
 }
 
+export async function recheckOutputSetPolicy(id: string): Promise<OutputSet> {
+  return request<OutputSet>(`/api/admin/output-sets/${id}/recheck`, {
+    method: "POST",
+  });
+}
+
 export async function getAdminExecutionRequests(): Promise<ExecutionRequest[]> {
   return request<ExecutionRequest[]>("/api/admin/execution-requests");
 }

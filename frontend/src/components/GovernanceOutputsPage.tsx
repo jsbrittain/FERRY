@@ -9,7 +9,9 @@ import {
   AuditEvent,
   getAdminOutputSets,
   getAdminOutputSet,
+  recheckOutputSetPolicy,
   getGovernanceStatus,
+  getReleasePolicy,
   approveOutputSet,
   rejectOutputSet,
   triggerOutputSetAiReview,
@@ -29,6 +31,7 @@ function eventLabel(eventType: string): string {
     "output_set.approved": "Output approved",
     "output_set.rejected": "Output rejected",
     "output_set.released": "Output released",
+    "output_set.policy_flagged": "Release policy flagged",
     "execution.started": "Execution started",
     "execution.completed": "Execution completed",
     "execution.failed": "Execution failed",
@@ -101,6 +104,7 @@ export default function GovernanceOutputsPage() {
   const { user } = useAuth();
   const [allSets, setAllSets] = useState<OutputSetListItem[]>([]);
   const [govStatus, setGovStatus] = useState<{ prevent_self_moderation: boolean } | null>(null);
+  const [policyVersion, setPolicyVersion] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [expandedData, setExpandedData] = useState<Record<string, OutputSet>>({});
@@ -123,10 +127,12 @@ export default function GovernanceOutputsPage() {
     return Promise.all([
       getAdminOutputSets(),
       getGovernanceStatus().catch(() => null),
+      getReleasePolicy().catch(() => null),
     ])
-      .then(([data, gov]) => {
+      .then(([data, gov, policy]) => {
         setAllSets(data);
         setGovStatus(gov);
+        if (policy) setPolicyVersion(policy.version);
       })
       .catch(() => setError("Failed to load output sets"))
       .finally(() => setLoading(false));
@@ -178,8 +184,23 @@ export default function GovernanceOutputsPage() {
       return;
     }
     try {
-      const outputSet = await getAdminOutputSet(id);
+      const set = allSets.find((s) => s.id === id);
+      const outputSet =
+        set?.status === "pending_review"
+          ? await recheckOutputSetPolicy(id).catch(() => getAdminOutputSet(id))
+          : await getAdminOutputSet(id);
       setExpandedData((prev) => ({ ...prev, [id]: outputSet }));
+      setAllSets((prev) =>
+        prev.map((s) =>
+          s.id === id
+            ? {
+                ...s,
+                policy_report: outputSet.policy_report,
+                policy_version: outputSet.policy_version,
+              }
+            : s,
+        ),
+      );
       setAiStatus((prev) => ({
         ...prev,
         [id]: outputSet.ai_review ?? null,
@@ -421,6 +442,28 @@ export default function GovernanceOutputsPage() {
                     </td>
                     <td>
                       {(() => {
+                        const needsRecheck =
+                          s.status === "pending_review" &&
+                          !!policyVersion &&
+                          s.policy_version !== policyVersion;
+                        if (needsRecheck) {
+                          return (
+                            <span
+                              title="Open this output set to recheck it against the current policy"
+                              style={{
+                                display: "inline-block",
+                                padding: "2px 8px",
+                                borderRadius: "4px",
+                                fontSize: "0.8rem",
+                                fontWeight: 600,
+                                background: "#fff3cd",
+                                color: "#856404",
+                              }}
+                            >
+                              Recheck needed
+                            </span>
+                          );
+                        }
                         const policy = policyBadge(s.policy_report?.status);
                         return (
                           <span
@@ -635,6 +678,19 @@ export default function GovernanceOutputsPage() {
                           {os.policy_report.checked_files ?? 0} file(s) ·{" "}
                           {formatBytes(os.policy_report.total_bytes)}
                         </span>
+                        {policyVersion &&
+                          os.policy_version &&
+                          os.policy_version !== policyVersion && (
+                            <span
+                              style={{
+                                color: "#856404",
+                                fontSize: "0.8rem",
+                              }}
+                            >
+                              Report from v{os.policy_version}; current policy is
+                              v{policyVersion}. Reopen to recheck.
+                            </span>
+                          )}
                       </div>
                       {os.policy_report.findings &&
                       os.policy_report.findings.length > 0 ? (

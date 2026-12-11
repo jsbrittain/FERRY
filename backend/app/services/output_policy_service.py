@@ -26,7 +26,7 @@ from app.models.audit_event import WORKER_USER_ID, AuditEventType
 from app.models.output_set import OutputSet, OutputSetStatus
 from app.services.audit_service import create_audit_event
 
-POLICY_VERSION = "2026.12.1"
+POLICY_VERSION = "2026.12.2"
 
 TEXT_SAMPLE_BYTES = 2 * 1024 * 1024
 BASE64_BLOB = re.compile(r"[A-Za-z0-9+/]{512,}={0,2}")

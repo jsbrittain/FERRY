@@ -12,7 +12,7 @@ from app.models.output_set import OutputSet, OutputSetStatus
 from app.models.project import Project
 from app.models.project_membership import ProjectMembership
 from app.services import output_service, output_set_service
-from app.services.output_policy_service import evaluate_output_set
+from app.services.output_policy_service import POLICY_VERSION, evaluate_output_set
 from tests.fixtures.dlp import ADVISORY_OUTPUT, blocked_payload
 
 
@@ -119,7 +119,7 @@ def test_approval_releases_and_records_both_audit_events(
         tmp_path / "releases" / f"{pending_output_set.id}.zip"
     ) as archive:
         metadata = json.loads(archive.read("execution_metadata.json"))
-    assert metadata["policy_version"] == "2026.12.1"
+    assert metadata["policy_version"] == POLICY_VERSION
     assert metadata["policy_report"]["status"] == "pass"
 
     events = (
@@ -179,7 +179,7 @@ def test_policy_blocks_executable_output(
     assert event.event_metadata["stage"] == "release"
     assert event.event_metadata["status"] == "block"
     assert "executable_content" in event.event_metadata["rules"]
-    assert event.event_metadata["version"] == "2026.12.1"
+    assert event.event_metadata["version"] == POLICY_VERSION
 
 
 def test_policy_flag_is_recorded_and_release_proceeds(
@@ -313,7 +313,7 @@ def test_registration_evaluation_persists_report_and_audits_flag(
 
     assert report["status"] == "flag"
     db_session.refresh(pending_output_set)
-    assert pending_output_set.policy_version == "2026.12.1"
+    assert pending_output_set.policy_version == POLICY_VERSION
     assert pending_output_set.policy_report["status"] == "flag"
 
     event = (
@@ -327,3 +327,55 @@ def test_registration_evaluation_persists_report_and_audits_flag(
     assert event is not None
     assert event.event_metadata["stage"] == "registration"
     assert "possible_email" in event.event_metadata["rules"]
+
+
+def test_recheck_refreshes_a_stale_pass_report(
+    client, db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    # Simulate a report written by an older worker: it says pass even though the
+    # bundle has no outputs.yml and the set has a produced file.
+    bundle = pending_output_set.execution_request.analysis_bundle
+    bundle.outputs = []
+    bundle.outputs_declared = False
+    pending_output_set.policy_report = {
+        "version": POLICY_VERSION,
+        "status": "pass",
+        "findings": [],
+        "checked_files": 0,
+        "total_bytes": 0,
+    }
+    pending_output_set.policy_version = POLICY_VERSION
+    db_session.commit()
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    (output_dir / "summary.csv").write_text("a,b\n1,2\n")
+
+    response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/recheck")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["policy_report"]["status"] == "flag"
+    rules = {finding["rule"] for finding in body["policy_report"]["findings"]}
+    assert "missing_outputs_declaration" in rules
+    assert any(
+        "outputs.yml" in finding["message"]
+        for finding in body["policy_report"]["findings"]
+    )
+    assert body["policy_version"] == POLICY_VERSION
+
+    db_session.refresh(pending_output_set)
+    assert pending_output_set.policy_report["status"] == "flag"
+
+    events = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == pending_output_set.id,
+            AuditEvent.event_type == AuditEventType.OUTPUT_SET_POLICY_FLAGGED,
+        )
+        .all()
+    )
+    assert any(event.event_metadata["stage"] == "review" for event in events)

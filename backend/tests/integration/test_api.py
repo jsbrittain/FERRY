@@ -1,3 +1,6 @@
+from app.services.output_policy_service import POLICY_VERSION
+
+
 def test_health_endpoint(client):
     response = client.get("/api/health")
     assert response.status_code == 200
@@ -57,7 +60,7 @@ def test_release_policy_summary(client):
 
     assert response.status_code == 200
     data = response.json()
-    assert data["version"] == "2026.12.1"
+    assert data["version"] == POLICY_VERSION
     assert any(check["result"] == "block" for check in data["checks"])
     assert any(check["result"] == "flag" for check in data["checks"])
 

@@ -34,6 +34,10 @@ The report, the policy version and the findings are stored with the output set
 and shown to the reviewer under **Review → Outputs → Release policy**. A
 non-pass result is recorded in the audit trail.
 
+Opening a pending output set rechecks the policy against the current files and
+the current policy version. The list marks a report from an older policy
+version as needing recheck.
+
 If the bundle does not include an `outputs.yml` declaration, the output set is
 flagged and the reviewer is told the unexpected-file check could not run.
 
