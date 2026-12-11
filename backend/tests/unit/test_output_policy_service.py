@@ -5,6 +5,7 @@ from app.services.output_policy_service import (
     blocked_rules,
     evaluate_outputs,
 )
+from tests.fixtures.dlp import ADVISORY_OUTPUT, blocked_payload
 
 
 def _write(root, name: str, content: bytes | str):
@@ -40,7 +41,7 @@ def test_missing_declared_output_is_flagged(tmp_path):
 
 
 def test_executable_magic_is_blocked(tmp_path):
-    _write(tmp_path, "payload.dat", b"\x7fELF" + b"\x00" * 32)
+    _write(tmp_path, "payload.dat", blocked_payload())
     report = evaluate_outputs(tmp_path, [])
     assert report.status == "block"
     assert "executable_content" in blocked_rules(report.as_dict())
@@ -76,7 +77,7 @@ def test_file_and_total_size_limits_block(tmp_path):
 
 
 def test_possible_identifier_is_flagged(tmp_path):
-    _write(tmp_path, "records.csv", "email\nalice@example.org\n")
+    _write(tmp_path, "records.csv", ADVISORY_OUTPUT)
     report = evaluate_outputs(tmp_path, ["records.csv"])
     assert report.status == "flag"
     assert "possible_email" in {finding.rule for finding in report.findings}
@@ -130,3 +131,34 @@ def test_grouped_phone_number_is_flagged(tmp_path):
     _write(tmp_path, "contact.csv", "phone\n+44 20 7946 0958\n")
     report = evaluate_outputs(tmp_path, ["contact.csv"])
     assert "possible_phone" in {finding.rule for finding in report.findings}
+
+
+def test_csv_column_cap_is_flagged(tmp_path):
+    _write(tmp_path, "wide.csv", "a,b,c\n1,2,3\n")
+    report = evaluate_outputs(
+        tmp_path,
+        ["wide.csv"],
+        policy=ReleasePolicy(max_columns=2),
+    )
+    assert "tabular_columns" in {finding.rule for finding in report.findings}
+
+
+def test_date_and_postcode_are_flagged(tmp_path):
+    _write(tmp_path, "dates.csv", "date\n01/02/2026\n")
+    _write(tmp_path, "postcodes.csv", "postcode\nSW1A 1AA\n")
+    report = evaluate_outputs(tmp_path, ["dates.csv", "postcodes.csv"])
+    rules = {finding.rule for finding in report.findings}
+    assert "possible_date" in rules
+    assert "possible_postcode" in rules
+
+
+def test_file_count_anomaly_is_flagged(tmp_path):
+    for index in range(6):
+        _write(tmp_path, f"part-{index}.txt", "x")
+    report = evaluate_outputs(
+        tmp_path,
+        [f"part-{index}.txt" for index in range(6)],
+        previous={"total_bytes": 10, "file_count": 1},
+        policy=ReleasePolicy(anomaly_factor=5.0),
+    )
+    assert "file_count_anomaly" in {finding.rule for finding in report.findings}

@@ -1,7 +1,10 @@
+import json
+import zipfile
+
 import pytest
 
 from app.models.analysis_bundle import AnalysisBundle
-from app.models.audit_event import AuditEvent, AuditEventType
+from app.models.audit_event import WORKER_USER_ID, AuditEvent, AuditEventType
 from app.models.execution_environment import ExecutionEnvironment
 from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
 from app.models.output import Output
@@ -9,6 +12,8 @@ from app.models.output_set import OutputSet, OutputSetStatus
 from app.models.project import Project
 from app.models.project_membership import ProjectMembership
 from app.services import output_service, output_set_service
+from app.services.output_policy_service import evaluate_output_set
+from tests.fixtures.dlp import ADVISORY_OUTPUT, blocked_payload
 
 
 @pytest.fixture
@@ -106,6 +111,13 @@ def test_approval_releases_and_records_both_audit_events(
     assert pending_output_set.release_package_path is not None
     assert (tmp_path / "releases" / f"{pending_output_set.id}.zip").is_file()
 
+    with zipfile.ZipFile(
+        tmp_path / "releases" / f"{pending_output_set.id}.zip"
+    ) as archive:
+        metadata = json.loads(archive.read("execution_metadata.json"))
+    assert metadata["policy_version"] == "2026.12.1"
+    assert metadata["policy_report"]["status"] == "pass"
+
     events = (
         db_session.query(AuditEvent)
         .filter(
@@ -138,7 +150,7 @@ def test_policy_blocks_executable_output(
     monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
 
     output_dir = _prepare_output_dir(tmp_path, pending_output_set)
-    (output_dir / "payload.bin").write_bytes(b"\x7fELF" + b"\x00" * 32)
+    (output_dir / "payload.bin").write_bytes(blocked_payload())
 
     response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/approve")
 
@@ -159,6 +171,11 @@ def test_policy_blocks_executable_output(
         .all()
     )
     assert events
+    event = events[0]
+    assert event.event_metadata["stage"] == "release"
+    assert event.event_metadata["status"] == "block"
+    assert "executable_content" in event.event_metadata["rules"]
+    assert event.event_metadata["version"] == "2026.12.1"
 
 
 def test_policy_flag_is_recorded_and_release_proceeds(
@@ -169,7 +186,7 @@ def test_policy_flag_is_recorded_and_release_proceeds(
     monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
 
     output_dir = _prepare_output_dir(tmp_path, pending_output_set)
-    (output_dir / "records.csv").write_text("email\nalice@example.org\n")
+    (output_dir / "records.csv").write_bytes(ADVISORY_OUTPUT)
 
     response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/approve")
 
@@ -190,3 +207,89 @@ def test_policy_flag_is_recorded_and_release_proceeds(
     event_types = {event.event_type for event in events}
     assert AuditEventType.OUTPUT_SET_POLICY_FLAGGED in event_types
     assert AuditEventType.OUTPUT_SET_APPROVED in event_types
+
+    policy_event = next(
+        event
+        for event in events
+        if event.event_type == AuditEventType.OUTPUT_SET_POLICY_FLAGGED
+    )
+    assert policy_event.event_metadata["stage"] == "release"
+    assert policy_event.event_metadata["status"] == "flag"
+    assert "possible_email" in policy_event.event_metadata["rules"]
+
+    with zipfile.ZipFile(
+        tmp_path / "releases" / f"{pending_output_set.id}.zip"
+    ) as archive:
+        metadata = json.loads(archive.read("execution_metadata.json"))
+    assert metadata["policy_report"]["status"] == "flag"
+
+
+def test_release_rechecks_a_file_changed_after_registration(
+    client, db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    clean = output_dir / "summary.csv"
+    clean.write_text("a,b\n1,2\n")
+
+    report = evaluate_output_set(
+        db_session,
+        pending_output_set,
+        root=output_dir,
+        stage="registration",
+        actor_id=WORKER_USER_ID,
+    )
+    db_session.commit()
+    assert report["status"] == "pass"
+
+    # The file changes between registration and release; the release check must
+    # see the current bytes, not the registration report.
+    clean.write_bytes(blocked_payload())
+
+    response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/approve")
+
+    assert response.status_code == 422
+    db_session.refresh(pending_output_set)
+    assert pending_output_set.status is OutputSetStatus.PENDING_REVIEW
+    assert pending_output_set.policy_report["status"] == "block"
+    assert not (tmp_path / "releases" / f"{pending_output_set.id}.zip").exists()
+
+
+def test_registration_evaluation_persists_report_and_audits_flag(
+    db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    (output_dir / "records.csv").write_bytes(ADVISORY_OUTPUT)
+
+    report = evaluate_output_set(
+        db_session,
+        pending_output_set,
+        root=output_dir,
+        stage="registration",
+        actor_id=WORKER_USER_ID,
+    )
+    db_session.commit()
+
+    assert report["status"] == "flag"
+    db_session.refresh(pending_output_set)
+    assert pending_output_set.policy_version == "2026.12.1"
+    assert pending_output_set.policy_report["status"] == "flag"
+
+    event = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == pending_output_set.id,
+            AuditEvent.event_type == AuditEventType.OUTPUT_SET_POLICY_FLAGGED,
+        )
+        .first()
+    )
+    assert event is not None
+    assert event.event_metadata["stage"] == "registration"
+    assert "possible_email" in event.event_metadata["rules"]
