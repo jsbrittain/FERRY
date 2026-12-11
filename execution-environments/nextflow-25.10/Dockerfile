@@ -11,7 +11,7 @@
 #
 # The Ubuntu tag is a dated point release: the patch level is pinned so a
 # rebuild cannot silently change the JDK or Docker versions underneath it.
-FROM ubuntu:noble-20261120.1
+FROM ubuntu:noble-20261120.1@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 
 ENV DEBIAN_FRONTEND=noninteractive
 

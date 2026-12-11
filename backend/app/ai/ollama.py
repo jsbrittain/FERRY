@@ -250,7 +250,7 @@ class OllamaProvider(AIProvider):
     def check_status(self) -> ProviderStatus:
         try:
             req = urllib.request.Request(f"{self.base_url}/api/tags")
-            with urllib.request.urlopen(req, timeout=5) as resp:
+            with urllib.request.urlopen(req, timeout=5) as resp:  # nosec B310 - operator-configured Ollama URL
                 data = json.loads(resp.read().decode("utf-8"))
             models = [m["name"] for m in data.get("models", [])]
             model_available = any(m.startswith(self.model) for m in models)
@@ -443,7 +443,7 @@ class OllamaProvider(AIProvider):
             method="POST",
         )
 
-        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # nosec B310 - operator-configured Ollama URL
             result = json.loads(resp.read().decode("utf-8"))
 
         return result.get("response", "")

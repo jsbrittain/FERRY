@@ -139,7 +139,7 @@ class DockerExecutor(Executor):
 
         scratch_root = Path(scratch_dir) if scratch_dir is not None else None
         bind_rootfs = scratch_root is not None
-        tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}
+        tmpfs = {"/tmp": "mode=1777", "/run": "mode=1777"}  # nosec B108 - container paths, not host temp files
         if scratch_root is not None:
             # The host provisioner owns this layout and creates it with the
             # job's group. The worker is not in that group, so it must not stat

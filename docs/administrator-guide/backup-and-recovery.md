@@ -93,12 +93,16 @@ Every archive produced by `backup.sh` is encrypted. There is no option to write
 a plaintext backup: a plaintext archive contains the database, the application
 `SECRET_KEY`, and every released output.
 
-| | Preferred | Fallback |
-|---|---|---|
-| Tool | `age` | `openssl` |
-| Used when | `age` is installed | `age` is absent (always available) |
-| Archive name | `ferry_<timestamp>.tar.gz.age` | `ferry_<timestamp>.tar.gz.enc` |
-| Key | `~/.config/ferry/backup.agekey` | `~/.config/ferry/backup.passphrase` |
+| | Current |
+|---|---|
+| Tool | `age` |
+| Archive name | `ferry_<timestamp>.tar.gz.age` |
+| Key | `~/.config/ferry/backup.agekey` |
+
+`age` is required for new backups; its output is authenticated. Archives created
+by older releases with the removed `openssl` fallback (`.enc`) can still be
+verified and restored, but they are not authenticated, and `restore.sh` warns
+when it meets one.
 
 The key is generated automatically on the first backup and printed once. The
 path is the home directory of the account that runs the maintenance script —
