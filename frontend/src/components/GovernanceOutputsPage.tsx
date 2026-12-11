@@ -147,14 +147,14 @@ export default function GovernanceOutputsPage() {
     try {
       await apiFn(outputSetId);
       await load();
-      if (expandedId === outputSetId) {
-        const updated = await getAdminOutputSet(outputSetId);
-        setExpandedData((prev) => ({ ...prev, [outputSetId]: updated }));
-        setAiStatus((prev) => ({
-          ...prev,
-          [outputSetId]: updated.ai_review ?? null,
-        }));
-      }
+      // The action completed; close the detail dialog. On failure it stays open
+      // so the error is visible.
+      setExpandedId(null);
+      setExpandedData((prev) => {
+        const next = { ...prev };
+        delete next[outputSetId];
+        return next;
+      });
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Action failed");
     } finally {

@@ -1173,6 +1173,16 @@ export function getReleasePolicy(): Promise<ReleasePolicySummary> {
   return request<ReleasePolicySummary>("/api/release-policy");
 }
 
+export interface PlatformDefaults {
+  execution_disk_limit_mb: number;
+  max_execution_disk_mb: number;
+  max_build_image_mb: number;
+}
+
+export function getPlatformDefaults(): Promise<PlatformDefaults> {
+  return request<PlatformDefaults>("/api/platform-defaults");
+}
+
 // --- AI Status ----------------------------------------------------------------
 
 export interface AIStatus {

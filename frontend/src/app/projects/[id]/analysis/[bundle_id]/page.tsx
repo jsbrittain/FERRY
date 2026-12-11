@@ -30,6 +30,8 @@ import {
   checkResourceTerms,
   getReleasePolicy,
   ReleasePolicySummary,
+  getPlatformDefaults,
+  PlatformDefaults,
 } from "@/lib/api";
 import { formatBundleStatus, bundleStatusStyle } from "@/lib/status";
 import LogViewer from "@/components/LogViewer";
@@ -58,6 +60,9 @@ export default function AnalysisDetailPage() {
   const [selectedResources, setSelectedResources] = useState<string[]>([]);
   const [savingDraft, setSavingDraft] = useState(false);
   const [releasePolicy, setReleasePolicy] = useState<ReleasePolicySummary | null>(
+    null,
+  );
+  const [platformDefaults, setPlatformDefaults] = useState<PlatformDefaults | null>(
     null,
   );
 
@@ -328,6 +333,7 @@ export default function AnalysisDetailPage() {
     if (bundle?.status === "draft") {
       getExecutionEnvironments().then(setEnvironments).catch(() => {});
       getReleasePolicy().then(setReleasePolicy).catch(() => {});
+      getPlatformDefaults().then(setPlatformDefaults).catch(() => {});
       getProjectResources(projectId)
         .then(setProjectResources)
         .catch(() => {});
@@ -339,6 +345,13 @@ export default function AnalysisDetailPage() {
     () => environments.find((e) => e.id === editEnvId),
     [environments, editEnvId],
   );
+
+  const defaultDiskGb = platformDefaults
+    ? Math.round(platformDefaults.execution_disk_limit_mb / 1024)
+    : null;
+  const maxDiskGb = platformDefaults
+    ? Math.round(platformDefaults.max_execution_disk_mb / 1024)
+    : null;
 
   // Offered by the environment itself: a workflow environment runs Nextflow, a
   // language environment runs its interpreter and a shell. With no environment
@@ -374,7 +387,7 @@ export default function AnalysisDetailPage() {
     }
   }, [bundleFiles.length, entrypointCandidates, editEntrypoint]);
 
-  const handleSaveDraft = async () => {
+  const handleSave = async (close: boolean) => {
     setSavingDraft(true);
     setError(null);
     try {
@@ -392,12 +405,20 @@ export default function AnalysisDetailPage() {
           : undefined,
         resource_identifiers: selectedResources.length > 0 ? selectedResources : undefined,
       });
-      router.push(`/projects/${projectId}/analysis`);
+      if (close) {
+        router.push(`/projects/${projectId}/analysis`);
+      } else {
+        await fetchBundle();
+        setSavingDraft(false);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to save draft");
       setSavingDraft(false);
     }
   };
+
+  const handleSaveDraft = () => handleSave(true);
+  const handleSaveOnly = () => handleSave(false);
 
   if (loading) return <div className="card empty-state">Loading...</div>;
   if (error) return <div className="card empty-state">{error}</div>;
@@ -636,6 +657,13 @@ export default function AnalysisDetailPage() {
           <div style={{ display: "flex", gap: "var(--spacing-sm)", marginBottom: "var(--spacing-xs)" }}>
             <button
               className="btn"
+              onClick={handleSaveOnly}
+              disabled={savingDraft}
+            >
+              {savingDraft ? "Saving..." : "Save"}
+            </button>
+            <button
+              className="btn"
               onClick={handleSaveDraft}
               disabled={savingDraft}
             >
@@ -733,9 +761,14 @@ export default function AnalysisDetailPage() {
                 type="number"
                 min="1"
                 step="1"
+                max={maxDiskGb ?? undefined}
                 value={editRequestedDiskGb}
                 onChange={(e) => setEditRequestedDiskGb(e.target.value)}
-                placeholder="Platform default"
+                placeholder={
+                  defaultDiskGb
+                    ? `Platform default (${defaultDiskGb} GB)`
+                    : "Platform default"
+                }
                 style={{
                   width: "150px",
                   padding: "var(--spacing-xs) var(--spacing-sm)",
@@ -744,6 +777,16 @@ export default function AnalysisDetailPage() {
                   fontSize: "0.9rem",
                 }}
               />
+              <div
+                style={{
+                  marginTop: "var(--spacing-xs)",
+                  fontSize: "0.75rem",
+                  color: "var(--color-text-secondary)",
+                }}
+              >
+                Leave blank for the platform default
+                {defaultDiskGb ? ` (${defaultDiskGb} GB)` : ""}.
+              </div>
             </div>
             <div style={{ paddingTop: "1.4rem", fontSize: "0.85rem", color: "var(--color-text-secondary)" }}>
               <span style={{ fontWeight: 600 }}>Approved quota</span>:{" "}

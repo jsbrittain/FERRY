@@ -103,6 +103,11 @@ test("Canonical Workflow", async ({ page }) => {
   await page.getByRole("link", { name: "Analysis" }).click();
   await page.getByRole("button", { name: "New Draft Bundle" }).click();
   await page.waitForURL(/\/projects\/[^/]+\/analysis\/[^/]+$/);
+  await expect(page.getByPlaceholder("Platform default (2 GB)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Save and Close", exact: true }),
+  ).toBeVisible();
   await page.locator('input[type="text"]').first().fill(analysisName);
 
   const zipBuffer = createZip([
@@ -166,6 +171,10 @@ test("Canonical Workflow", async ({ page }) => {
   await expect(bundleRow).toBeVisible({ timeout: 15_000 });
   await bundleRow.getByRole("button", { name: "Inspect" }).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(
+    page.getByText("platform default (2 GB)", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByPlaceholder("Platform default (2 GB)")).toBeVisible();
   await page.getByRole("button", { name: "Approve Analysis", exact: true }).click();
 
   await page.getByRole("button", { name: "Approved", exact: true }).click();
@@ -202,7 +211,6 @@ test("Canonical Workflow", async ({ page }) => {
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByRole("button", { name: "Approve and Release", exact: true }).click();
   await expect(setRow.getByText("Released")).toBeVisible();
-  await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
 
   // ===================================================================

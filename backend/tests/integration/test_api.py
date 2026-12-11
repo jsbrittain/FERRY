@@ -60,3 +60,12 @@ def test_release_policy_summary(client):
     assert data["version"] == "2026.12.1"
     assert any(check["result"] == "block" for check in data["checks"])
     assert any(check["result"] == "flag" for check in data["checks"])
+
+
+def test_platform_defaults(client):
+    response = client.get("/api/platform-defaults")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["execution_disk_limit_mb"] > 0
+    assert data["max_execution_disk_mb"] >= data["execution_disk_limit_mb"]
