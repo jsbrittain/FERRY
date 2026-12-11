@@ -48,6 +48,10 @@ from app.providers.types import ProviderType
 from app.schemas.analysis_bundle import Interpreter
 from app.services.audit_service import create_audit_event
 from app.services.bundle_store import get_bundle_store
+from app.services.data_access_service import (
+    DataAccessRevokedError,
+    assert_bundle_resources_allocated,
+)
 from app.services.execution_request_service import create_execution_request
 from app.services.notification_triggers import notify_bundle_returned
 from app.services.output_set_service import (
@@ -929,6 +933,21 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
             )
             transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
             return
+
+    try:
+        assert_bundle_resources_allocated(db, bundle)
+    except DataAccessRevokedError as exc:
+        detail = str(exc)
+        request.log = f"{ts} EXECUTION FAILED: {detail}"
+        db.commit()
+        _emit_execution_event(
+            db,
+            AuditEventType.EXECUTION_FAILED,
+            request,
+            {"failure_reason": "data_access_revoked", "detail": detail},
+        )
+        transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
+        return
 
     try:
         analysis_dir = resolve_analysis_dir(bundle)

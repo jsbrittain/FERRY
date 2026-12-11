@@ -109,6 +109,15 @@ def _require_capability(current_user: User, capability: Capability) -> None:
         )
 
 
+def _require_bundle_owner(bundle: AnalysisBundle, current_user: User) -> None:
+    """Only the bundle's creator may edit its metadata or contents."""
+    if current_user.id != bundle.created_by_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden",
+        )
+
+
 router = APIRouter()
 
 
@@ -333,6 +342,16 @@ def delete_project_resource(
     join.revoked_at = datetime.utcnow()
     resource_name = join.data_resource.name if join.data_resource else ""
     resource_identifier = join.data_resource.identifier if join.data_resource else ""
+    affected_bundles = (
+        db.query(AnalysisBundle)
+        .join(AnalysisBundle.data_resources)
+        .filter(
+            AnalysisBundle.project_id == project_id,
+            AnalysisBundle.status == AnalysisBundleStatus.APPROVED_FOR_EXECUTION,
+            DataResource.id == resource_id,
+        )
+        .all()
+    )
     create_audit_event(
         db,
         event_type=AuditEventType.PROJECT_RESOURCE_DEALLOCATED,
@@ -343,6 +362,10 @@ def delete_project_resource(
         metadata={
             "resource_name": resource_name,
             "resource_identifier": resource_identifier,
+            "affected_bundles": [
+                {"id": str(bundle.id), "name": bundle.name}
+                for bundle in affected_bundles
+            ],
         },
     )
     db.commit()
@@ -429,11 +452,7 @@ def put_project_bundle(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Analysis bundle not found",
         )
-    if current_user.id != bundle.created_by_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Forbidden",
-        )
+    _require_bundle_owner(bundle, current_user)
     if bundle.status != AnalysisBundleStatus.DRAFT:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1015,6 +1034,7 @@ def post_bundle_files_upload(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
+    _require_bundle_owner(bundle, current_user)
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(
@@ -1051,6 +1071,7 @@ def post_bundle_files_import(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
+    _require_bundle_owner(bundle, current_user)
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(
@@ -1087,6 +1108,7 @@ def post_bundle_files_single(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
+    _require_bundle_owner(bundle, current_user)
 
     if not file.filename:
         raise HTTPException(
@@ -1126,6 +1148,7 @@ def delete_bundle_file(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
+    _require_bundle_owner(bundle, current_user)
 
     store = get_bundle_store()
     try:
@@ -1153,6 +1176,7 @@ def delete_bundle_files(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
+    _require_bundle_owner(bundle, current_user)
 
     store = get_bundle_store()
     store.clear_contents(bundle.id)
