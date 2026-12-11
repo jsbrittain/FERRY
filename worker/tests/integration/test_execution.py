@@ -5,6 +5,7 @@ with Docker SDK mocked only.  Exercises state transitions, audit
 events, mount resolution, and cancellation.
 """
 
+from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -19,6 +20,7 @@ from app.models.analysis_bundle import (
 from app.models.audit_event import WORKER_USER_ID, AuditEvent, AuditEventType
 from app.models.execution_request import ExecutionRequest, ExecutionRequestStatus
 from app.models.output_set import OutputSet
+from app.models.project_data_resource import ProjectResourceAllocation
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -53,6 +55,21 @@ def _make_bundle(
         status=status,
         build_status=build_status,
     )
+    allocation = (
+        db_session.query(ProjectResourceAllocation)
+        .filter_by(project_id=project.id, data_resource_id=resource.id)
+        .first()
+    )
+    if allocation is None:
+        db_session.add(
+            ProjectResourceAllocation(
+                project_id=project.id,
+                data_resource_id=resource.id,
+                created_by_id=project.owner_id,
+            )
+        )
+        db_session.commit()
+
     b.data_resources = [resource]
     db_session.add(b)
     db_session.commit()
@@ -576,3 +593,53 @@ def test_execute_request_rejects_image_digest_mismatch(
     )
     assert event is not None
     assert event.event_metadata["failure_reason"] == "image_digest_mismatch"
+
+
+@patch("worker.main.DockerExecutor")
+def test_execute_request_rejects_revoked_data_access(
+    mock_docker_cls,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    analysis_dir,
+    monkeypatch,
+):
+    """A resource deallocated after approval must not be mounted."""
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
+    bundle = _make_bundle(
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
+        source_path=analysis_dir.name,
+    )
+    allocation = (
+        db_session.query(ProjectResourceAllocation)
+        .filter_by(project_id=project.id, data_resource_id=resource.id)
+        .first()
+    )
+    allocation.revoked_at = datetime.now(timezone.utc)
+    db_session.commit()
+
+    request = _make_execution_request(db_session, project, bundle, worker_test_user)
+    execute_request(db_session, request)
+    db_session.refresh(request)
+
+    assert request.status == ExecutionRequestStatus.FAILED
+    assert "not allocated" in (request.log or "")
+    mock_docker_cls.assert_not_called()
+
+    event = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == request.id,
+            AuditEvent.event_type == AuditEventType.EXECUTION_FAILED,
+        )
+        .first()
+    )
+    assert event is not None
+    assert event.event_metadata["failure_reason"] == "data_access_revoked"

@@ -13,6 +13,7 @@ from app.models.analysis_bundle import (
 )
 from app.schemas.analysis_bundle import Interpreter
 from app.services.bundle_store import get_bundle_store
+from app.services.data_access_service import assert_bundle_resources_allocated
 from app.services.environment_builder_service import ensure_build_request
 from app.services.nextflow_bundle import apply_manifest
 
@@ -72,6 +73,9 @@ def approve_bundle(
         )
     if bundle.check_status != BundleCheckStatus.PASSED:
         raise ValueError("This bundle has not passed its checks.")
+    # An allocation can be revoked between submission and review. Approving a
+    # bundle that can no longer access its data would only fail at execution.
+    assert_bundle_resources_allocated(db, bundle)
     bundle.status = AnalysisBundleStatus.APPROVED_FOR_EXECUTION
     bundle.approved_disk_mb = quota
     return bundle

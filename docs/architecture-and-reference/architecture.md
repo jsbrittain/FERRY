@@ -651,6 +651,10 @@ A **Project** is a collaboration space and permission boundary. Researchers crea
 - Data Resources are attached to Projects via `ProjectResourceAllocation`.
 - Access to a Project requires: (1) membership in the Project, (2) the relevant capability for the action.
 
+Bundle metadata and contents are editable only by the bundle's creator. Project
+membership grants visibility and the capability to act on the project, but not
+edit rights over another member's draft bundle.
+
 ### Responsibility-Oriented Projects
 
 Projects are surfaced in the UI according to the user's responsibility within the platform, not by flat ownership:
