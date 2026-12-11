@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup crypto-report test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright test-nextflow new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup crypto-report test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright test-nextflow anchor-audit verify-audit-anchor new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -191,6 +191,12 @@ restore:
 verify-backup:
 	@if [ -z "$(FILE)" ]; then echo "Usage: make verify-backup FILE=/path/to/archive" >&2; exit 1; fi
 	./scripts/platform.sh run ./scripts/restore.sh --verify $(FILE)
+
+anchor-audit:
+	./scripts/platform.sh run ./scripts/anchor-audit.sh
+
+verify-audit-anchor:
+	./scripts/platform.sh run ./scripts/verify-audit-anchor.sh
 
 # Regenerate TLS certificates, restart reverse proxy.
 # Idempotent: safe to run at any time.

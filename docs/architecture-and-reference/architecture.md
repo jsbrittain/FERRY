@@ -259,23 +259,22 @@ Capability vocabulary:
 | `build.customize` | Use Custom Build strategy for analysis bundles |
 | `governance.self_regulate` | Bypass self-moderation prevention |
 
-The `capabilities` table is materialised from the enum during seeding (the enum is authoritative). `UserCapability` records are copied from role templates at user creation and become independent thereafter.
+The `capabilities` table is materialised from the enum during seeding (the enum is authoritative). Role-derived capabilities are computed at runtime from the user's current role assignments; `user_capabilities` stores only explicitly granted advanced capabilities (such as `build.customize`).
 
 Role templates:
 
 | Role | Capabilities |
 |------|-------------|
-| researcher | `project.manage`, `bundle.create`, `bundle.submit`, `execution.run` |
-| moderator | All researcher + `project.members.manage`, `project.resources.manage`, `bundle.review`, `output.review` |
-| maintainer | All moderator + `output.release` (reserved), `environment.manage`, `data.manage`, `build.customize` |
-| admin | All capabilities |
+| researcher | `bundle.create`, `bundle.submit`, `execution.run` |
+| moderator | `bundle.review`, `output.review`, `output.release` |
+| maintainer | `project.manage`, `project.members.manage`, `project.resources.manage`, `environment.manage`, `data.manage`, `user.read`, `execution.cancel` |
+| admin | `user.manage`, `user.read`, `terms.manage`, `settings.manage`, `execution.cancel`, `execution.read`, `audit.read`, `environment.manage`, `data.manage` |
 
 ### Advanced Permissions
 
 The `build.customize` capability is a separately grantable permission that controls access to the Custom Build strategy. It is:
 
-- Assigned to `maintainer` and `admin` roles by default.
-- Grantable to individual users (including researchers) through the user management UI.
+- Not assigned to any role by default; it is granted explicitly to individual users.
 - Enforced at the API layer — users without it see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
 
 This pattern (a capability that is not part of the standard role template) establishes the model for future advanced permissions.
@@ -337,20 +336,18 @@ Policy is entirely capability-based. Roles are never consulted by the policy lay
 
 ### Runtime Capability Derivation
 
-Capabilities are assigned at user creation time by copying from the role's capability template:
+Capabilities are derived at runtime from the user's current role assignments. A
+user with multiple roles receives the union of their templates;
+`user_capabilities` stores only advanced capabilities granted explicitly beyond
+those templates.
 
-```python
-for cap in role.default_capabilities:
-    user_capabilities.append(UserCapability(user=user, capability=cap))
-```
+`python -m app.cli role-capabilities` prints the table from
+`auth_framework_seeder._ROLE_CAPABILITY_MAP`, which is the source of truth.
 
-After creation, capabilities become independent of the role. Changing a user's role does **not** alter existing capabilities. An administrator must explicitly add or remove capabilities through the user management UI.
-
-This design means:
-
-- Role templates are a **seeding convenience**, not an authorisation mechanism.
-- The `UserCapability` records in the database are the source of truth for what a user can do.
-- An administrator can grant individual capabilities beyond the role template (e.g., giving a researcher `build.customize` for a specific project).
+Changing a role takes effect immediately and is audited (`user.role.changed`);
+granting or revoking an advanced capability is audited
+(`user.capability.granted` / `user.capability.revoked`). `build.customize` and
+`governance.self_regulate` are not in any role template and are grant-only.
 
 ---
 

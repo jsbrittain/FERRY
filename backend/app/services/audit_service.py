@@ -79,6 +79,7 @@ def query_audit_events(
         AuditEvent.resource_id,
         AuditEvent.event_metadata,
         AuditEvent.occurred_at,
+        AuditEvent.sequence,
     ).join(User, AuditEvent.actor_id == User.id)
 
     if project_id is not None:
@@ -103,7 +104,13 @@ def query_audit_events(
         if order == "desc"
         else AuditEvent.occurred_at.asc()
     )
-    rows = query.order_by(order_column).offset(offset).limit(limit).all()
+    # Sequence breaks ties, so pagination is stable across equal timestamps.
+    sequence_column = (
+        AuditEvent.sequence.desc() if order == "desc" else AuditEvent.sequence.asc()
+    )
+    rows = (
+        query.order_by(order_column, sequence_column).offset(offset).limit(limit).all()
+    )
 
     items = [
         {
@@ -117,6 +124,7 @@ def query_audit_events(
             "resource_id": row.resource_id,
             "event_metadata": row.event_metadata,
             "occurred_at": row.occurred_at,
+            "sequence": row.sequence,
         }
         for row in rows
     ]

@@ -17,6 +17,7 @@ class AuditEventRead(BaseModel):
     resource_id: uuid.UUID
     event_metadata: dict
     occurred_at: datetime
+    sequence: int
 
     model_config = {"from_attributes": True}
 

@@ -79,11 +79,17 @@ class ChainReport:
         )
 
 
-def verify_chain(events) -> ChainReport:
+def verify_chain(
+    events,
+    *,
+    expected_sequence: int | None = None,
+    expected_hash: str | None = None,
+) -> ChainReport:
     """Verify an already-ordered sequence of events.
 
     Pure: takes whatever the caller has loaded, so the ordering rule — by
     ``sequence`` — is the caller's responsibility and is itself checked here.
+    An anchored sequence/hash, when supplied, must appear at that position.
     """
     previous = GENESIS_HASH
     checked = 0
@@ -118,11 +124,39 @@ def verify_chain(events) -> ChainReport:
         previous = event.event_hash
         checked += 1
 
+    if expected_sequence is not None:
+        if expected_sequence < 1 or expected_sequence > total:
+            return ChainReport(
+                ok=False,
+                total=total,
+                checked=checked,
+                problem=f"anchored sequence {expected_sequence} is not in the ledger",
+                problem_event_id=None,
+            )
+        anchored = events[expected_sequence - 1]
+        if expected_hash is not None and anchored.event_hash != expected_hash:
+            return ChainReport(
+                ok=False,
+                total=total,
+                checked=checked,
+                problem="the anchored hash does not match the event at that sequence",
+                problem_event_id=anchored.id,
+            )
+
     return ChainReport(ok=True, total=total, checked=checked)
 
 
-def verify_audit_chain(db) -> ChainReport:
+def verify_audit_chain(
+    db,
+    *,
+    expected_sequence: int | None = None,
+    expected_hash: str | None = None,
+) -> ChainReport:
     from app.models.audit_event import AuditEvent
 
     events = db.query(AuditEvent).order_by(AuditEvent.sequence.asc()).all()
-    return verify_chain(events)
+    return verify_chain(
+        events,
+        expected_sequence=expected_sequence,
+        expected_hash=expected_hash,
+    )

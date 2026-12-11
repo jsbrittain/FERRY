@@ -18,6 +18,7 @@ class TestQueryAuditEvents:
         row.resource_id = overrides.get("resource_id", uuid.uuid4())
         row.event_metadata = overrides.get("event_metadata", {})
         row.occurred_at = overrides.get("occurred_at", datetime.now(timezone.utc))
+        row.sequence = overrides.get("sequence", 1)
         return row
 
     def _setup_base_mock(self, db, count=0):
@@ -91,6 +92,13 @@ class TestQueryAuditEvents:
         query_audit_events(db, order="asc")
         db.query.return_value.join.return_value.order_by.assert_called()
 
+    def test_orders_by_occurred_at_then_sequence(self):
+        db = MagicMock()
+        self._setup_base_mock(db)
+        query_audit_events(db)
+        args = db.query.return_value.join.return_value.order_by.call_args.args
+        assert len(args) == 2
+
     def test_returns_all_fields(self):
         row_id = uuid.uuid4()
         actor_id = uuid.uuid4()
@@ -129,3 +137,4 @@ class TestQueryAuditEvents:
         assert item["resource_id"] == resource_id
         assert item["event_metadata"] == {"output_count": 3}
         assert item["occurred_at"] == occurred
+        assert item["sequence"] == 1

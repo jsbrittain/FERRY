@@ -46,6 +46,10 @@ class AuditEventType(str, enum.Enum):
 
     USER_CREATED = "user.created"
     USER_UPDATED = "user.updated"
+    USER_ROLE_CHANGED = "user.role.changed"
+    USER_CAPABILITY_GRANTED = "user.capability.granted"
+    USER_CAPABILITY_REVOKED = "user.capability.revoked"
+    USER_PASSWORD_CHANGED = "user.password.changed"
 
     PLATFORM_TERMS_PUBLISHED = "platform_terms.published"
     DATASET_TERMS_PUBLISHED = "dataset_terms.published"
@@ -63,6 +67,7 @@ class AuditEvent(Base):
     __table_args__ = (
         Index("ix_audit_events_resource", "resource_type", "resource_id"),
         Index("ix_audit_events_occurred_at", "occurred_at"),
+        Index("ix_audit_events_occurred_at_sequence", "occurred_at", "sequence"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

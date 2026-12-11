@@ -191,6 +191,12 @@ def update_user(
     if user is None:
         return None
 
+    actor = actor_id or SYSTEM_USER_ID
+    roles_before = {assignment.role.name for assignment in user.role_assignments}
+    capabilities_before = {
+        capability.capability_name.value for capability in user.advanced_capabilities
+    }
+
     privileges_changed = (
         password is not None or roles is not None or advanced_capabilities is not None
     )
@@ -200,13 +206,59 @@ def update_user(
 
     if password is not None:
         user.password_hash = hash_password(password)
+        create_audit_event(
+            db,
+            event_type=AuditEventType.USER_PASSWORD_CHANGED,
+            actor_id=actor,
+            project_id=None,
+            resource_type="user",
+            resource_id=user.id,
+            metadata={},
+        )
 
     if roles is not None:
+        roles_after = {role.value for role in roles}
         _assign_roles(db, user, roles)
         cleanup_role_derived_capabilities(db, user)
+        if roles_after != roles_before:
+            create_audit_event(
+                db,
+                event_type=AuditEventType.USER_ROLE_CHANGED,
+                actor_id=actor,
+                project_id=None,
+                resource_type="user",
+                resource_id=user.id,
+                metadata={
+                    "before": sorted(roles_before),
+                    "after": sorted(roles_after),
+                },
+            )
 
     if advanced_capabilities is not None:
+        capabilities_after = set(advanced_capabilities)
         _sync_advanced_capabilities(db, user, advanced_capabilities)
+        granted = sorted(capabilities_after - capabilities_before)
+        revoked = sorted(capabilities_before - capabilities_after)
+        if granted:
+            create_audit_event(
+                db,
+                event_type=AuditEventType.USER_CAPABILITY_GRANTED,
+                actor_id=actor,
+                project_id=None,
+                resource_type="user",
+                resource_id=user.id,
+                metadata={"capabilities": granted},
+            )
+        if revoked:
+            create_audit_event(
+                db,
+                event_type=AuditEventType.USER_CAPABILITY_REVOKED,
+                actor_id=actor,
+                project_id=None,
+                resource_type="user",
+                resource_id=user.id,
+                metadata={"capabilities": revoked},
+            )
 
     db.commit()
     # A password or privilege change must not leave older sessions usable.

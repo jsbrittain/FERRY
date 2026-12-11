@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -441,11 +442,72 @@ def gc_cmd():
         sys.exit(1)
 
 
-def verify_audit_chain_cmd():
-    """Walk the audit hash chain and report the first divergence."""
+def role_capabilities_cmd():
+    """Print the role/capability table from the code's source of truth."""
+    from app.services.auth_framework_seeder import _ROLE_CAPABILITY_MAP
+
+    print("| Role | Capabilities |")
+    print("|------|--------------|")
+    for role, capabilities in _ROLE_CAPABILITY_MAP.items():
+        rendered = ", ".join(
+            f"`{getattr(capability, 'value', capability)}`"
+            for capability in sorted(
+                capabilities, key=lambda c: str(getattr(c, "value", c))
+            )
+        )
+        print(f"| {role.value} | {rendered} |")
+
+
+def audit_head_cmd():
+    """Print the current head of the audit ledger as JSON (for anchoring)."""
+    from app.models.audit_event import AuditEvent
+
     db = SessionLocal()
     try:
-        report = verify_audit_chain(db)
+        event = db.query(AuditEvent).order_by(AuditEvent.sequence.desc()).first()
+        payload = {
+            "sequence": event.sequence if event else 0,
+            "event_hash": event.event_hash if event else "",
+            "occurred_at": (
+                event.occurred_at.isoformat() if event and event.occurred_at else None
+            ),
+        }
+    finally:
+        db.close()
+    print(json.dumps(payload, sort_keys=True))
+
+
+def verify_audit_chain_cmd():
+    """Walk the audit hash chain and report the first divergence.
+
+    With --expect-sequence/--expect-hash, also check an externally anchored
+    checkpoint. The anchor itself is verified by scripts/verify-audit-anchor.sh.
+    """
+    args = sys.argv[2:]
+    expected_sequence = None
+    expected_hash = None
+    index = 0
+    while index < len(args):
+        if args[index] == "--expect-sequence" and index + 1 < len(args):
+            expected_sequence = int(args[index + 1])
+            index += 2
+        elif args[index] == "--expect-hash" and index + 1 < len(args):
+            expected_hash = args[index + 1]
+            index += 2
+        else:
+            print(
+                "Usage: ferry verify-audit-chain "
+                "[--expect-sequence N] [--expect-hash HASH]"
+            )
+            sys.exit(1)
+
+    db = SessionLocal()
+    try:
+        report = verify_audit_chain(
+            db,
+            expected_sequence=expected_sequence,
+            expected_hash=expected_hash,
+        )
     finally:
         db.close()
     print(report.describe())
@@ -460,7 +522,7 @@ def main():
             "Commands: seed-admin, seed-moderator, seed-maintainer, "
             "seed-researcher, seed-developer, seed-terms, seed-demo, "
             "create-user, resource-register-all, resource-register, "
-            "resource-clean, gc, verify-audit-chain"
+            "resource-clean, gc, verify-audit-chain, audit-head, role-capabilities"
         )
         sys.exit(1)
 
@@ -496,6 +558,10 @@ def main():
         gc_cmd()
     elif command == "verify-audit-chain":
         verify_audit_chain_cmd()
+    elif command == "audit-head":
+        audit_head_cmd()
+    elif command == "role-capabilities":
+        role_capabilities_cmd()
     else:
         print(f"Unknown command: {command}")
         sys.exit(1)
