@@ -89,8 +89,17 @@ def dockerfile_build_kwargs(policy: BuildPolicy | None = None) -> dict:
     return kwargs
 
 
-def container_run_kwargs(policy: BuildPolicy | None = None) -> dict:
-    """Keyword arguments for ``client.containers.run`` on a build container."""
+def container_run_kwargs(
+    policy: BuildPolicy | None = None,
+    *,
+    client: docker.DockerClient | None = None,
+) -> dict:
+    """Keyword arguments for ``client.containers.run`` on a build container.
+
+    Docker rejects a CPU limit above the daemon's available CPUs, so the
+    policy's limit is capped when the client can report them. Memory limits
+    are not capped: Docker accepts a limit above host RAM.
+    """
     policy = policy or resolve_build_policy()
     kwargs: dict = {}
     if policy.network_mode:
@@ -98,7 +107,15 @@ def container_run_kwargs(policy: BuildPolicy | None = None) -> dict:
     if policy.mem_limit:
         kwargs["mem_limit"] = policy.mem_limit
     if policy.nano_cpus:
-        kwargs["nano_cpus"] = policy.nano_cpus
+        nano_cpus = policy.nano_cpus
+        if client is not None:
+            try:
+                available = int((client.info() or {}).get("NCPU") or 0)
+            except Exception:  # pragma: no cover - daemon race
+                available = 0
+            if available > 0:
+                nano_cpus = min(nano_cpus, available * 1_000_000_000)
+        kwargs["nano_cpus"] = nano_cpus
     if policy.pids_limit:
         kwargs["pids_limit"] = policy.pids_limit
     return kwargs
@@ -135,7 +152,7 @@ def capture_resolved_dependencies(
         }
     fmt, command = resolver
     policy = policy or resolve_build_policy()
-    kwargs = container_run_kwargs(policy)
+    kwargs = container_run_kwargs(policy, client=client)
     # Provenance capture never needs the build network.
     kwargs["network_mode"] = "none"
     container = None

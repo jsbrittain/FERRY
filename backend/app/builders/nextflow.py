@@ -371,7 +371,7 @@ class NextflowBuilder(EnvironmentBuilder):
                 detach=True,
                 # Build-time egress is deliberate; execution has none. The
                 # network and resource bounds come from the build policy.
-                **container_run_kwargs(policy),
+                **container_run_kwargs(policy, client=client),
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
                 # The build log is captured into the database; bound Docker's

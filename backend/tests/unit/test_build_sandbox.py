@@ -61,6 +61,17 @@ class TestContainerRunKwargs:
         )
         assert container_run_kwargs(policy) == {"network_mode": "bridge"}
 
+    def test_caps_cpu_limit_to_the_daemon(self):
+        from unittest.mock import MagicMock
+
+        client = MagicMock()
+        client.info.return_value = {"NCPU": 2}
+        policy = BuildPolicy(network_mode="bridge", nano_cpus=4_000_000_000)
+
+        kwargs = container_run_kwargs(policy, client=client)
+
+        assert kwargs["nano_cpus"] == 2_000_000_000
+
 
 class TestDockerClient:
     @patch("app.builders.sandbox.docker.DockerClient")

@@ -9,7 +9,7 @@ PYTHON       ?= python3
 -include .ferry-context
 FERRY_TARGET ?= multipass
 
-.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup crypto-report test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright new-data-resource
+.PHONY: install uninstall start stop restart build upgrade backup verify-backup restore certs enable-ai seed-demo logs shell register-resources register-resource dev-prune-resources prune dev test-backend test-execution test-limits test-backup crypto-report test-smoke dev-destroy dev-drop-db deploy deploy-dev ci ci-clean test format lint fix playwright test-nextflow new-data-resource
 
 # --- Installation ----------------------------------------------------------------
 # install is the canonical first-run experience.  Accepts an optional TARGET
@@ -438,6 +438,20 @@ playwright:
 	fi; \
 	export ADMIN_PASSWORD=$$(grep ^ADMIN_PASSWORD= .env | cut -d= -f2-); \
 	cd frontend && PLAYWRIGHT_BASE_URL="$${BASE:-https://localhost}" npx playwright test
+
+# Run the Sysbox/Nextflow acceptance specs. GitHub-hosted runners cannot
+# initialise sysbox-fs, so this is a local check against a VM-backed stack.
+# Depends on a running installation with Sysbox installed and personas seeded.
+test-nextflow:
+	./scripts/platform.sh compose -f docker-compose.yml -f docker-compose.playwright.yml up -d backend
+	@BASE=$${PLAYWRIGHT_BASE_URL:-$$(sed -n 's/^FERRY_REACHABLE_URL=//p' .ferry-context 2>/dev/null || true)}; \
+	if [ -z "$$BASE" ] && [ -f .env ]; then \
+		BASE=$$(sed -n 's/^PUBLIC_URL=//p' .env 2>/dev/null || true); \
+	fi; \
+	export ADMIN_PASSWORD=$$(grep ^ADMIN_PASSWORD= .env | cut -d= -f2-); \
+	cd frontend && PLAYWRIGHT_BASE_URL="$${BASE:-https://localhost}" npx playwright test \
+		e2e/execution-environment-acceptance/nextflow-25.10.spec.ts \
+		e2e/execution-environment-acceptance/nextflow-mixed.spec.ts
 
 # Auto-format Python code.
 format:
