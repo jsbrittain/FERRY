@@ -95,6 +95,8 @@ class AnalysisBundleRead(BaseModel):
     parameters: dict = {}
     images: list[str] = []
     image_platforms: dict[str, str] = {}
+    image_digest: str = ""
+    resolved_dependencies: dict = {}
     source_repo: str = ""
     source_commit: str = ""
     requested_disk_mb: int = 0

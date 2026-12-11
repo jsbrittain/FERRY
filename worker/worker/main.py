@@ -771,6 +771,8 @@ def process_build(db: Session, build: BuildRequest) -> None:
             platforms=result.platforms,
             image_digests=result.image_digests,
             emulated_platforms=result.emulated_platforms,
+            image_digest=result.image_digest,
+            resolved_dependencies=result.resolved_dependencies,
         )
         db.add(cached)
         db.flush()
@@ -782,6 +784,8 @@ def process_build(db: Session, build: BuildRequest) -> None:
         cached.platforms = result.platforms
         cached.image_digests = result.image_digests
         cached.emulated_platforms = result.emulated_platforms
+        cached.image_digest = result.image_digest
+        cached.resolved_dependencies = result.resolved_dependencies
 
     ref = result.image_reference
     build.log = (
@@ -889,6 +893,42 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         )
         transition_to(db, request, ExecutionRequestStatus.FAILED, "no image reference")
         return
+
+    expected_digest = getattr(bundle.execution_image, "image_digest", "") or ""
+    if expected_digest:
+        try:
+            actual_digest = docker.from_env().images.get(image).id
+        except DockerException as exc:
+            detail = f"cannot inspect execution image {image}: {exc}"
+            request.log = f"{ts} EXECUTION FAILED: {detail}"
+            db.commit()
+            _emit_execution_event(
+                db,
+                AuditEventType.EXECUTION_FAILED,
+                request,
+                {"failure_reason": "image_unavailable", "detail": str(exc)},
+            )
+            transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
+            return
+        if actual_digest != expected_digest:
+            detail = (
+                f"image digest mismatch: approved {expected_digest}, "
+                f"found {actual_digest}"
+            )
+            request.log = f"{ts} EXECUTION FAILED: {detail}"
+            db.commit()
+            _emit_execution_event(
+                db,
+                AuditEventType.EXECUTION_FAILED,
+                request,
+                {
+                    "failure_reason": "image_digest_mismatch",
+                    "expected": expected_digest,
+                    "actual": actual_digest,
+                },
+            )
+            transition_to(db, request, ExecutionRequestStatus.FAILED, detail)
+            return
 
     try:
         analysis_dir = resolve_analysis_dir(bundle)
@@ -1001,6 +1041,7 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         f"[exec] command={' '.join(command)}\n"
         f"[exec] image={image}\n"
         f"[exec] platforms={getattr(image_record, 'platforms', {}) or {}}\n"
+        f"[exec] image_digest={getattr(image_record, 'image_digest', '') or 'not recorded'}\n"
         f"[exec] emulation={emulation_platform or 'none'}\n"
         f"[exec] timeout={timeout}s"
     )

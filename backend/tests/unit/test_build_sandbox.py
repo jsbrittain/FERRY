@@ -3,6 +3,7 @@ from unittest.mock import patch
 from app.builders import sandbox
 from app.builders.sandbox import (
     BuildPolicy,
+    capture_resolved_dependencies,
     container_run_kwargs,
     docker_client,
     dockerfile_build_kwargs,
@@ -87,9 +88,81 @@ class TestDockerClient:
 def test_sandbox_exports():
     for name in (
         "BuildPolicy",
+        "capture_resolved_dependencies",
         "container_run_kwargs",
         "docker_client",
         "dockerfile_build_kwargs",
         "resolve_build_policy",
     ):
         assert name in sandbox.__all__
+
+
+class _FakeContainer:
+    def __init__(self, *, status=0, stdout=b"", stderr=b""):
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+        self.removed = False
+
+    def start(self):
+        pass
+
+    def wait(self, timeout=None):
+        return {"StatusCode": self.status}
+
+    def logs(self, stdout=True, stderr=False):
+        return self.stdout if stdout else self.stderr
+
+    def remove(self, force=False):
+        self.removed = True
+
+
+class _FakeContainers:
+    def __init__(self, container):
+        self.container = container
+        self.kwargs = None
+
+    def create(self, image, **kwargs):
+        self.kwargs = kwargs
+        return self.container
+
+
+class _FakeClient:
+    def __init__(self, container):
+        self.containers = _FakeContainers(container)
+
+
+class TestCaptureResolvedDependencies:
+    def test_captures_python_package_set(self):
+        container = _FakeContainer(stdout=b"numpy==2.1.0\npandas==2.2.0\n")
+        client = _FakeClient(container)
+
+        result = capture_resolved_dependencies(
+            client, "sha256:abc", builder_type="python"
+        )
+
+        assert result["format"] == "pip-freeze"
+        assert result["entries"] == ["numpy==2.1.0", "pandas==2.2.0"]
+        assert "error" not in result
+        assert container.removed is True
+        assert client.containers.kwargs["network_mode"] == "none"
+        assert client.containers.kwargs["cap_drop"] == ["ALL"]
+
+    def test_records_a_failed_probe(self):
+        container = _FakeContainer(status=1, stderr=b"pip is not installed")
+        client = _FakeClient(container)
+
+        result = capture_resolved_dependencies(
+            client, "sha256:abc", builder_type="conda"
+        )
+
+        assert result["format"] == "conda-explicit"
+        assert result["entries"] == []
+        assert "pip is not installed" in result["error"]
+
+    def test_unknown_builder_is_recorded_not_raised(self):
+        result = capture_resolved_dependencies(
+            _FakeClient(_FakeContainer()), "sha256:abc", builder_type="r"
+        )
+        assert result["entries"] == []
+        assert "no resolver" in result["error"]

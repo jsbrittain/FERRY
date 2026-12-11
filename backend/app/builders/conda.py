@@ -16,6 +16,7 @@ from app.builders.base import (
     check_build_headroom,
 )
 from app.builders.sandbox import (
+    capture_resolved_dependencies,
     docker_client,
     dockerfile_build_kwargs,
     resolve_build_policy,
@@ -158,11 +159,24 @@ class CondaBuilder(EnvironmentBuilder):
             ref = image.tags[0] if image.tags else image_tag
             attrs = getattr(image, "attrs", {}) or {}
             size_bytes = int(attrs.get("Size", 0) or 0)
+            image_digest = getattr(image, "id", "") or ""
+            resolved = capture_resolved_dependencies(
+                client,
+                image_digest or image_tag,
+                builder_type="conda",
+                policy=policy,
+            )
+            build_log_lines.append(f"[build] image digest: {image_digest or 'unknown'}")
+            build_log_lines.append(
+                f"[build] resolved dependencies: {len(resolved.get('entries', []))}"
+            )
             return BuildResult(
                 image_reference=ref,
                 build_log="\n".join(build_log_lines),
                 duration_seconds=duration,
                 image_size_bytes=size_bytes,
+                image_digest=image_digest,
+                resolved_dependencies=resolved,
             )
         finally:
             shutil.rmtree(context_dir, ignore_errors=True)

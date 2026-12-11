@@ -104,8 +104,77 @@ def container_run_kwargs(policy: BuildPolicy | None = None) -> dict:
     return kwargs
 
 
+# How to read the installed package set from a built image. The resolver runs
+# inside the image, with no network and no capabilities, and is recorded on the
+# ExecutionImage so a reviewer can see what was actually installed.
+_RESOLVERS: dict[str, tuple[str, str]] = {
+    "python": ("pip-freeze", "python -m pip freeze"),
+    "conda": ("conda-explicit", "micromamba list --explicit"),
+}
+
+
+def capture_resolved_dependencies(
+    client: docker.DockerClient,
+    image: str,
+    *,
+    builder_type: str,
+    policy: BuildPolicy | None = None,
+) -> dict:
+    """Run the built image once to record its resolved package set.
+
+    The probe has no network and drops all capabilities; it only reads what the
+    image already contains. A failure is recorded rather than raised: the image
+    is still usable, but the approval is weaker without a resolved set.
+    """
+    resolver = _RESOLVERS.get(builder_type)
+    if resolver is None:
+        return {
+            "format": "unavailable",
+            "entries": [],
+            "error": f"no resolver for builder '{builder_type}'",
+        }
+    fmt, command = resolver
+    policy = policy or resolve_build_policy()
+    kwargs = container_run_kwargs(policy)
+    # Provenance capture never needs the build network.
+    kwargs["network_mode"] = "none"
+    container = None
+    try:
+        container = client.containers.create(
+            image,
+            command=["/bin/sh", "-c", command],
+            entrypoint=[],
+            cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"],
+            detach=True,
+            **kwargs,
+        )
+        container.start()
+        status = container.wait(timeout=120)
+        stdout = container.logs(stdout=True, stderr=False).decode("utf-8", "replace")
+        stderr = container.logs(stdout=False, stderr=True).decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001 - recorded on the image
+        return {"format": fmt, "entries": [], "error": str(exc)[:500]}
+    finally:
+        if container is not None:
+            try:
+                container.remove(force=True)
+            except Exception:  # pragma: no cover - best effort
+                pass
+
+    if status.get("StatusCode", 1) != 0:
+        return {
+            "format": fmt,
+            "entries": [],
+            "error": (stderr or stdout).strip()[:500],
+        }
+    entries = [line.strip() for line in stdout.splitlines() if line.strip()]
+    return {"format": fmt, "entries": entries}
+
+
 __all__ = [
     "BuildPolicy",
+    "capture_resolved_dependencies",
     "container_run_kwargs",
     "docker_client",
     "dockerfile_build_kwargs",

@@ -1286,6 +1286,12 @@ def _admin_bundle_to_read(
         outputs=bundle.outputs,
         parameters=bundle.parameters,
         images=bundle.images or [],
+        image_platforms=bundle.image_platforms or {},
+        image_digest=getattr(bundle.execution_image, "image_digest", "") or "",
+        resolved_dependencies=getattr(
+            bundle.execution_image, "resolved_dependencies", {}
+        )
+        or {},
         source_repo=bundle.source_repo,
         source_commit=bundle.source_commit,
         requested_disk_mb=bundle.requested_disk_mb,
@@ -1347,6 +1353,12 @@ def post_admin_approve_bundle(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e),
         )
+    image = bundle.execution_image
+    source_hash = ""
+    try:
+        source_hash = get_bundle_store().get_content_hash(bundle.id)
+    except (OSError, ValueError):
+        source_hash = ""
     create_audit_event(
         db,
         event_type=AuditEventType.BUNDLE_APPROVED,
@@ -1358,6 +1370,9 @@ def post_admin_approve_bundle(
             "bundle_name": bundle.name,
             "requested_disk_mb": bundle.requested_disk_mb,
             "approved_disk_mb": bundle.approved_disk_mb,
+            "image_digest": getattr(image, "image_digest", "") or "",
+            "dependency_hash": getattr(image, "dependency_hash", "") or "",
+            "source_hash": source_hash,
         },
     )
     db.commit()

@@ -426,9 +426,15 @@ class NextflowBuilder(EnvironmentBuilder):
         duration = time.time() - started
         attrs = getattr(committed, "attrs", {}) or {}
         size_bytes = int(attrs.get("Size", 0) or 0)
+        image_digest = getattr(committed, "id", "") or ""
+        resolved = {
+            "format": "images",
+            "entries": [f"{ref}@{digest}" for ref, digest in sorted(digests.items())],
+        }
         log_lines.append(
             f"[build] committed {image_tag} in {duration:.1f}s ({size_bytes} bytes)"
         )
+        log_lines.append(f"[build] image digest: {image_digest or 'unknown'}")
         return BuildResult(
             success=True,
             image_reference=image_tag,
@@ -438,6 +444,8 @@ class NextflowBuilder(EnvironmentBuilder):
             platforms=platforms,
             image_digests=digests,
             emulated_platforms=emulated,
+            image_digest=image_digest,
+            resolved_dependencies=resolved,
         )
 
     # ----------------------------------------------------------------- helpers
