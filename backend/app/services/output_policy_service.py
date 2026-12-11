@@ -142,7 +142,7 @@ POLICY_CHECKS = [
     {
         "label": "Declared outputs",
         "result": "flag",
-        "description": "Files that are not listed as outputs in the bundle.",
+        "description": "Files not listed in outputs.yml, or no declaration provided.",
     },
     {
         "label": "File types",
@@ -259,12 +259,17 @@ def evaluate_outputs(
     root: Path,
     declared_outputs: list[str],
     *,
+    outputs_declared: bool | None = None,
     previous: dict | None = None,
     policy: ReleasePolicy | None = None,
 ) -> PolicyReport:
     policy = policy or ReleasePolicy()
     findings: list[Finding] = []
     declared = {_normalise(item) for item in declared_outputs if item.strip()}
+    if outputs_declared is None:
+        # Direct callers that pass a list are treated as declared; the worker
+        # and release paths pass the bundle's explicit flag.
+        outputs_declared = bool(declared)
 
     files: list[Path] = []
     if root.is_dir():
@@ -363,7 +368,7 @@ def evaluate_outputs(
             )
         )
 
-    if declared:
+    if outputs_declared:
         unexpected = sorted(actual - declared)
         if unexpected:
             shown = ", ".join(unexpected[:10])
@@ -383,6 +388,14 @@ def evaluate_outputs(
                     f"declared output(s) missing: {', '.join(missing[:10])}",
                 )
             )
+    elif files:
+        findings.append(
+            Finding(
+                "missing_outputs_declaration",
+                "flag",
+                "no outputs.yml declaration; the unexpected-file check could not run",
+            )
+        )
 
     if previous:
         previous_bytes = int(previous.get("total_bytes") or 0)
@@ -461,9 +474,13 @@ def evaluate_output_set(
     """Evaluate the policy, persist the report, and audit a non-pass result."""
     request = output_set.execution_request
     declared = list(request.analysis_bundle.outputs or [])
+    outputs_declared = bool(
+        getattr(request.analysis_bundle, "outputs_declared", False)
+    ) or bool(declared)
     report = evaluate_outputs(
         root,
         declared,
+        outputs_declared=outputs_declared,
         previous=_previous_release_metrics(db, output_set),
     )
     output_set.policy_report = report.as_dict()

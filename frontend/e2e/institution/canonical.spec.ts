@@ -113,6 +113,7 @@ test("Canonical Workflow", async ({ page }) => {
   const zipBuffer = createZip([
     { name: "run.py", content: ANALYSIS_CODE },
     { name: "requirements.txt", content: "" },
+    { name: "outputs.yml", content: "outputs:\n  - summary.csv\n" },
   ]);
   await page.getByRole("button", { name: "Upload ZIP" }).click();
   await page.locator('input[type="file"]').setInputFiles({ name: "bundle.zip", mimeType: "application/zip", buffer: zipBuffer });

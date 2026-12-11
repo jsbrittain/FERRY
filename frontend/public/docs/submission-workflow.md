@@ -28,8 +28,9 @@ Configure:
 
 ### Step 4 — Upload your code
 
-Upload your Analysis Bundle ZIP. You can also manage individual files within the
-workspace.
+Upload your Analysis Bundle ZIP. Include an `outputs.yml` declaration of the
+files the analysis writes to `/output`; it is reviewed with the bundle. You can
+also manage individual files within the workspace.
 
 ### Step 5 — Submit for review
 
@@ -59,7 +60,8 @@ Execution outputs are collected into an Output Set. Before anything is
 released, the [release policy](/docs/governance-overview#release-policy) checks
 the exact files that will leave the platform. A **flag** is advisory; a
 **block** refuses the release until the output is corrected. The report is
-shown to the reviewer.
+shown to the reviewer. If the bundle has no `outputs.yml`, the reviewer is told
+the unexpected-file check could not run.
 
 ### Step 9 — Release and download
 

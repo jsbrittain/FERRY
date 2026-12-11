@@ -3,7 +3,17 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -85,6 +95,12 @@ class AnalysisBundle(Base):
     arguments: Mapped[str] = mapped_column(Text, nullable=False, default="")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     outputs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    # True when the bundle carries an outputs.yml declaration (or the API
+    # supplied a non-empty output list). Distinguishes "declared no outputs"
+    # from "did not declare outputs", which the release policy treats differently.
+    outputs_declared: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     parameters: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     # Declared container images (Nextflow execution class), parsed from the
     # bundle's ferry.yml at upload so a reviewer can see exactly what will run

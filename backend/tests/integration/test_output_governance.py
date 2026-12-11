@@ -53,6 +53,10 @@ def pending_output_set(db_session, project, admin_user):
         name="Output Governance Bundle",
         version="1.0.0",
         entrypoint="run.py",
+        # The clean path declares summary.csv; other tests produce undeclared
+        # files and expect the advisory unexpected-files finding.
+        outputs=["summary.csv"],
+        outputs_declared=True,
     )
     db_session.add(bundle)
     db_session.flush()

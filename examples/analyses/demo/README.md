@@ -11,6 +11,13 @@ A minimal example analysis that reads the demonstration surveillance dataset and
 
 - `summary.csv` — descriptive statistics for all numeric columns
 
+The bundle declares it in `outputs.yml`:
+
+```yaml
+outputs:
+  - summary.csv
+```
+
 ### What to Learn
 
 - How an Analysis Bundle reads a data resource from `/data`

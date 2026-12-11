@@ -1,6 +1,7 @@
 import json
 import uuid
 from datetime import datetime
+from pathlib import PurePosixPath
 from typing import List
 
 from fastapi import (
@@ -83,6 +84,11 @@ from app.services.output_set_service import (
     list_outputs_by_set,
     stream_release_package,
 )
+from app.services.outputs_manifest import (
+    OUTPUTS_FILENAME,
+    OutputsManifestError,
+    apply_outputs_manifest,
+)
 from app.services.platform_settings_service import get_setting_bool
 from app.services.project_service import (
     add_member,
@@ -160,6 +166,7 @@ def _bundle_to_read(bundle: AnalysisBundle, build_log: str = "") -> AnalysisBund
         description=bundle.description,
         resource_identifiers=get_resource_identifiers(bundle),
         outputs=bundle.outputs,
+        outputs_declared=bundle.outputs_declared,
         parameters=bundle.parameters,
         images=bundle.images or [],
         image_platforms=bundle.image_platforms or {},
@@ -604,6 +611,18 @@ async def post_project_bundle_upload(
             )
         db.commit()
 
+    try:
+        apply_outputs_manifest(bundle, store.get_path(bundle.id))
+    except OutputsManifestError as e:
+        store.delete(bundle.id)
+        db.delete(bundle)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        )
+    db.commit()
+
     db.refresh(bundle)
     return _bundle_to_read(bundle)
 
@@ -1005,6 +1024,44 @@ def _refresh_nextflow_manifest(db: Session, bundle: AnalysisBundle) -> None:
     db.commit()
 
 
+def _refresh_outputs_manifest(
+    db: Session,
+    bundle: AnalysisBundle,
+    *,
+    clear_when_absent: bool = False,
+) -> None:
+    """Re-read outputs.yml after a bundle's contents change.
+
+    A malformed file is left for submission to reject, so a researcher can keep
+    editing. ``clear_when_absent`` is used when the contents are replaced or the
+    declaration is deleted; an unrelated upload leaves an API-supplied output
+    list alone.
+    """
+    try:
+        apply_outputs_manifest(
+            bundle,
+            get_bundle_store().get_path(bundle.id),
+            clear_when_absent=clear_when_absent,
+        )
+    except OutputsManifestError:
+        return
+    db.commit()
+
+
+def _refresh_manifests(
+    db: Session,
+    bundle: AnalysisBundle,
+    *,
+    clear_when_absent: bool = False,
+) -> None:
+    _refresh_nextflow_manifest(db, bundle)
+    _refresh_outputs_manifest(
+        db,
+        bundle,
+        clear_when_absent=clear_when_absent,
+    )
+
+
 @router.get(
     "/projects/{project_id}/bundles/{bundle_id}/files",
 )
@@ -1058,7 +1115,7 @@ def post_bundle_files_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
-    _refresh_nextflow_manifest(db, bundle)
+    _refresh_manifests(db, bundle, clear_when_absent=True)
     return {"status": "ok"}
 
 
@@ -1096,7 +1153,7 @@ def post_bundle_files_import(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
-    _refresh_nextflow_manifest(db, bundle)
+    _refresh_manifests(db, bundle)
     return {"status": "ok"}
 
 
@@ -1138,6 +1195,7 @@ def post_bundle_files_single(
         )
 
     update_bundle(db, bundle.id, {"source_path": str(bundle.id)})
+    _refresh_manifests(db, bundle)
     return {"status": "ok"}
 
 
@@ -1167,6 +1225,13 @@ def delete_bundle_file(
             detail=str(e),
         )
 
+    _refresh_manifests(
+        db,
+        bundle,
+        clear_when_absent=(
+            PurePosixPath(path.replace("\\", "/")).as_posix() == OUTPUTS_FILENAME
+        ),
+    )
     return {"status": "ok"}
 
 
@@ -1189,4 +1254,5 @@ def delete_bundle_files(
     store = get_bundle_store()
     store.clear_contents(bundle.id)
     update_bundle(db, bundle.id, {"source_path": ""})
+    _refresh_manifests(db, bundle, clear_when_absent=True)
     return {"status": "ok"}

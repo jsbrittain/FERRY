@@ -542,6 +542,16 @@ export default function GovernanceBundlesPage() {
                           : "—"}
                       </span>
                     </div>
+                    <div style={detailRow}>
+                      <span style={detailLabel}>Declared outputs</span>
+                      <span style={detailValue}>
+                        {b.outputs.length > 0
+                          ? b.outputs.join(", ")
+                          : b.outputs_declared
+                            ? "None declared"
+                            : "No outputs.yml — unexpected-file check skipped"}
+                      </span>
+                    </div>
                   <div style={detailRow}>
                       <span style={detailLabel}>Environment</span>
                       <span style={detailValue}>{b.display_runtime}</span>

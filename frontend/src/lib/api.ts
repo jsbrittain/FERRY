@@ -138,6 +138,7 @@ export interface AnalysisBundle {
   description: string;
   resource_identifiers: string[];
   outputs: string[];
+  outputs_declared?: boolean;
   parameters: Record<string, unknown>;
   image_digest?: string;
   resolved_dependencies?: {

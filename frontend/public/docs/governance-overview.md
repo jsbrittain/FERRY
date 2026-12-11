@@ -19,7 +19,7 @@ AI assistance is enabled.
 
 | Check | What it looks for | Result |
 |---|---|---|
-| Declared outputs | files not listed as outputs in the bundle | Flag |
+| Declared outputs | files not listed in `outputs.yml`, or no declaration provided | Flag |
 | File types | executables, binaries, undeclared archives | Block |
 | Size | a file or the whole set above the platform limit | Block |
 | Table shape | too many rows or columns | Flag |
@@ -34,9 +34,12 @@ The report, the policy version and the findings are stored with the output set
 and shown to the reviewer under **Review → Outputs → Release policy**. A
 non-pass result is recorded in the audit trail.
 
+If the bundle does not include an `outputs.yml` declaration, the output set is
+flagged and the reviewer is told the unexpected-file check could not run.
+
 **What you can do**
 
-- Declare every output in the bundle.
+- Declare outputs in `outputs.yml` at the bundle root.
 - Prefer aggregated tables over row-level records.
 - Avoid embedding identifiers in outputs.
 - Do not produce executables or archives unless the institution has agreed.

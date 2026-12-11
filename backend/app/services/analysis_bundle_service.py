@@ -194,6 +194,7 @@ def create_bundle(
         source_path=data.get("source_path", ""),
         description=data.get("description", ""),
         outputs=data.get("outputs", []),
+        outputs_declared=bool(data.get("outputs")),
         parameters=data.get("parameters", {}),
         images=data.get("images", []),
         source_repo=data.get("source_repo", ""),
@@ -291,6 +292,7 @@ def update_bundle(db: Session, bundle_id: uuid.UUID, data: dict) -> AnalysisBund
         if not isinstance(update_data["outputs"], list):
             raise ValueError("'outputs' must be a list")
         bundle.outputs = update_data["outputs"]
+        bundle.outputs_declared = True
 
     if "parameters" in update_data:
         if not isinstance(update_data["parameters"], dict):

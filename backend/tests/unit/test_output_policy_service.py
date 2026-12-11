@@ -171,3 +171,27 @@ def test_policy_summary_reports_version_and_results():
     assert summary["version"] == POLICY_VERSION
     assert {check["result"] for check in summary["checks"]} == {"flag", "block"}
     assert any(check["label"] == "File types" for check in summary["checks"])
+
+
+def test_missing_declaration_is_flagged(tmp_path):
+    _write(tmp_path, "summary.csv", "a,b\n1,2\n")
+    report = evaluate_outputs(tmp_path, [], outputs_declared=False)
+    assert "missing_outputs_declaration" in {
+        finding.rule for finding in report.findings
+    }
+
+
+def test_empty_declaration_marks_files_as_unexpected(tmp_path):
+    _write(tmp_path, "summary.csv", "a,b\n1,2\n")
+    report = evaluate_outputs(tmp_path, [], outputs_declared=True)
+    assert "unexpected_files" in {finding.rule for finding in report.findings}
+
+
+def test_declared_outputs_pass_with_the_explicit_flag(tmp_path):
+    _write(tmp_path, "summary.csv", "a,b\n1,2\n")
+    report = evaluate_outputs(
+        tmp_path,
+        ["summary.csv"],
+        outputs_declared=True,
+    )
+    assert report.status == "pass"

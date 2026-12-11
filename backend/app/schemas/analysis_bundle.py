@@ -92,6 +92,7 @@ class AnalysisBundleRead(BaseModel):
     check_log: str = ""
     resource_identifiers: list[str] = []
     outputs: list[str] = []
+    outputs_declared: bool = False
     parameters: dict = {}
     images: list[str] = []
     image_platforms: dict[str, str] = {}
