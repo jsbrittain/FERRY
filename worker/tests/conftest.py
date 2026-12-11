@@ -57,6 +57,12 @@ def _setup_database():
     session = SessionLocal()
     try:
         for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "audit_events":
+                # The ledger's append-only trigger refuses DELETE. TRUNCATE
+                # bypasses row triggers, which is exactly what a test reset
+                # needs (and never what the application does).
+                session.execute(text("TRUNCATE TABLE audit_events"))
+                continue
             session.execute(table.delete())
         session.commit()
         seed_auth_framework(session)
@@ -90,6 +96,12 @@ def _clean_tables():
     session = SessionLocal()
     try:
         for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "audit_events":
+                # The ledger's append-only trigger refuses DELETE. TRUNCATE
+                # bypasses row triggers, which is exactly what a test reset
+                # needs (and never what the application does).
+                session.execute(text("TRUNCATE TABLE audit_events"))
+                continue
             session.execute(table.delete())
         session.commit()
     finally:

@@ -3,9 +3,10 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import JSON
 
 from app.db.base import Base
 from app.db.enum_utils import enum_values
@@ -37,6 +38,11 @@ class BuildRequest(Base):
     )
     dependency_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     builder_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    # The sandbox policy the build ran under. Provenance, not configuration:
+    # it records the daemon, network, and limits in force at build time.
+    build_policy: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     timeout_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, default=3600, server_default="3600"
     )

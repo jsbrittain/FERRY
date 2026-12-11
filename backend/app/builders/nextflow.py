@@ -20,11 +20,20 @@ import time
 import uuid
 from pathlib import Path
 
-import docker
 from docker.errors import DockerException, ImageNotFound
 from docker.types import LogConfig
 
-from app.builders.base import BuildResult, EnvironmentBuilder
+from app.builders.base import (
+    BuildHeadroomError,
+    BuildResult,
+    EnvironmentBuilder,
+    check_build_headroom,
+)
+from app.builders.sandbox import (
+    container_run_kwargs,
+    docker_client,
+    resolve_build_policy,
+)
 from app.core.config import settings
 from app.execution.platform_policy import (
     allowed_platforms,
@@ -263,7 +272,15 @@ class NextflowBuilder(EnvironmentBuilder):
 
         started = time.time()
         log_lines = [f"[build] runtime image: {base_image}"]
-        client = docker.from_env(timeout=max(600, timeout))
+        policy = resolve_build_policy()
+        log_lines.append(
+            f"[build] sandbox: runtime=sysbox-runc network={policy.network_mode} "
+            f"daemon={policy.docker_host or 'default'} "
+            f"mem={policy.mem_limit or 'unbounded'} "
+            f"cpus={policy.nano_cpus / 1e9 if policy.nano_cpus else 'unbounded'} "
+            f"pids={policy.pids_limit or 'unbounded'}"
+        )
+        client = docker_client(policy, timeout=max(600, timeout))
         container = None
 
         # Distinguish "this host cannot run the workflow class" from "the build
@@ -352,17 +369,19 @@ class NextflowBuilder(EnvironmentBuilder):
                 name=f"ferry-build-{uuid.uuid4().hex[:12]}",
                 runtime="sysbox-runc",
                 detach=True,
-                # Build-time egress is deliberate; execution has none.
-                network_mode="bridge",
+                # Build-time egress is deliberate; execution has none. The
+                # network and resource bounds come from the build policy.
+                **container_run_kwargs(policy),
                 cap_drop=["ALL"],
                 security_opt=["no-new-privileges:true"],
-                pids_limit=2048,
                 # The build log is captured into the database; bound Docker's
                 # own log file as well as the copy FERRY keeps.
                 log_config=BUILD_LOG_CONFIG,
             )
 
-            if not self._wait_for_marker(container, timeout=timeout):
+            if not self._wait_for_marker(
+                container, timeout=timeout, headroom_check=policy.headroom_check
+            ):
                 log_lines.append("[build] image load did not complete")
                 log_lines.append(self._container_logs(container))
                 return self._failed(log_lines, started)
@@ -391,6 +410,9 @@ class NextflowBuilder(EnvironmentBuilder):
             # Confirm the commit produced a usable image before reporting success.
             committed = client.images.get(image_tag)
 
+        except BuildHeadroomError as e:
+            log_lines.append(f"[build] {e}")
+            return self._failed(log_lines, started)
         except DockerException as e:
             log_lines.append(f"[build] failed: {e}")
             return self._failed(log_lines, started)
@@ -649,7 +671,9 @@ class NextflowBuilder(EnvironmentBuilder):
                 )
         return None
 
-    def _wait_for_marker(self, container, *, timeout: int) -> bool:
+    def _wait_for_marker(
+        self, container, *, timeout: int, headroom_check: bool = True
+    ) -> bool:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             container.reload()
@@ -657,6 +681,10 @@ class NextflowBuilder(EnvironmentBuilder):
                 return True
             if container.status not in ("created", "running"):
                 return False
+            if headroom_check:
+                # The Sysbox build pulls images into its inner daemon; its
+                # transient use is not bounded by the final image size.
+                check_build_headroom()
             time.sleep(3)
         return False
 

@@ -409,9 +409,19 @@ def test_execute_request_allocates_and_releases_scratch(
             self.allocated = []
             self.released = []
 
-        def allocate(self, request_id, size_mb):
-            self.allocated.append((request_id, size_mb))
-            return analysis_dir.parent / "scratch" / request_id
+        def allocate(self, request_id, size_mb, *, shared=False):
+            from types import SimpleNamespace
+
+            self.allocated.append((request_id, size_mb, shared))
+            path = analysis_dir.parent / "scratch" / request_id
+            return SimpleNamespace(
+                path=path,
+                gid=1234,
+                layout={
+                    "work": str(path / "work"),
+                    "output": str(path / "output"),
+                },
+            )
 
         def release(self, request_id):
             self.released.append(request_id)

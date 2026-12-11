@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.builders.registry import registry as builder_registry
+from app.builders.sandbox import resolve_build_policy
 from app.core.config import settings
 from app.core.logging import configure_logging
 from app.core.storage import disk_status
@@ -679,6 +680,13 @@ def process_build(db: Session, build: BuildRequest) -> None:
         )
         return
 
+    policy = resolve_build_policy()
+    # Record the environment the build actually runs in. This is provenance:
+    # the worker's settings, not the request's, are authoritative. A cache hit
+    # returns above without claiming a policy it did not apply.
+    build.build_policy = policy.describe()
+    db.commit()
+
     build_start = _timestamp()
     preamble = (
         f"[{build_start}] BUILD STARTED\n"
@@ -686,7 +694,9 @@ def process_build(db: Session, build: BuildRequest) -> None:
         f"[build] hash={build.dependency_hash}\n"
         f"[build] base_image={env.image_reference}\n"
         f"[build] image_tag={tag}\n"
-        f"[build] bundle_path={bundle_path}"
+        f"[build] bundle_path={bundle_path}\n"
+        f"[build] sandbox: network={policy.network_mode} "
+        f"daemon={policy.docker_host or 'default'}"
     )
 
     bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILDING

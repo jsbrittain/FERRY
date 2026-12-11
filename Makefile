@@ -317,8 +317,13 @@ dev: restart
 # Run backend unit, integration, and smoke tests inside the container.
 # Drops the file-backed cache to avoid stale last-failed artefacts.
 # Depends on a running stack (make restart / make dev).
+# test_scratch_provisioner loads the host provisioner from the repository
+# `scripts/` directory, which the backend image does not contain. It runs in
+# the native unit step (make test) and CI, so it is excluded here explicitly.
 test-backend:
-	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration -v --no-header -q --tb=short -p no:cacheprovider
+	./scripts/platform.sh exec backend python3 -m pytest tests/unit tests/integration \
+		--ignore=tests/unit/test_scratch_provisioner.py \
+		-v --no-header -q --tb=short -p no:cacheprovider
 
 # Run real-Docker resource-limit enforcement tests.
 # The backend service does not receive the Docker socket, so run a one-off

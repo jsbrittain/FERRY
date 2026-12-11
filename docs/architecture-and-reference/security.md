@@ -264,6 +264,30 @@ can still take the guest down to that floor. The alternatives — a quarantine
 build daemon with a quota-backed data root, or a local registry — are recorded in
 #62. They become necessary if builds stop being a single-tenant concern.
 
+### Build sandbox
+
+Builds run untrusted code — dependency install hooks and custom Dockerfiles —
+so *where* they run is a policy decision, not an implementation detail.
+`app/builders/sandbox.py` resolves a `BuildPolicy` from configuration and every
+builder consumes it:
+
+- **Python / Conda** build with `docker build` on the host daemon.
+- **Nextflow** builds inside a Sysbox container with an inner daemon, then
+  commits the result.
+
+The policy selects the daemon (`BUILD_DOCKER_HOST`, for a dedicated or
+quarantined daemon), the network (`BUILD_NETWORK_MODE`, which should name a
+restricted proxy network or `none` in production, never the unrestricted
+bridge), and the memory/CPU/PID limits applied to container-based builds. The
+applied policy is recorded on the `BuildRequest` and in the build log, so a
+build can be explained after the fact. The Sysbox build also honours the
+headroom guard while it pulls images.
+
+The policy does not make a shared host daemon safe: builds still share the host
+kernel, and a separate build host is the only full mitigation. The host-daemon
+path also does not expose build-container memory limits through the Docker SDK,
+so those bounds apply to container-based builds only.
+
 ### Scratch provisioning
 
 The host runs a root-owned XFS scratch provisioner with a Unix-socket API. The

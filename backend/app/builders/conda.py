@@ -5,7 +5,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import docker
 import requests
 from docker.errors import DockerException, ImageNotFound
 
@@ -15,6 +14,11 @@ from app.builders.base import (
     BuildResult,
     EnvironmentBuilder,
     check_build_headroom,
+)
+from app.builders.sandbox import (
+    docker_client,
+    dockerfile_build_kwargs,
+    resolve_build_policy,
 )
 
 logger = logging.getLogger("builders.conda")
@@ -77,7 +81,8 @@ class CondaBuilder(EnvironmentBuilder):
                     "name: base\nchannels:\n  - conda-forge\ndependencies: []\n"
                 )
 
-            client = docker.from_env()
+            policy = resolve_build_policy()
+            client = docker_client(policy)
             try:
                 client.images.get(base_image)
             except ImageNotFound:
@@ -91,7 +96,11 @@ class CondaBuilder(EnvironmentBuilder):
                 dependency_note = (
                     "[build] no environment.yml: using the micromamba base environment"
                 )
-            build_log_lines: list[str] = [dependency_note]
+            build_log_lines: list[str] = [
+                f"[build] sandbox: network={policy.network_mode} "
+                f"daemon={policy.docker_host or 'default'}",
+                dependency_note,
+            ]
             try:
                 image, log_gen = client.images.build(
                     path=str(context_dir),
@@ -100,6 +109,7 @@ class CondaBuilder(EnvironmentBuilder):
                     rm=True,
                     forcerm=True,
                     timeout=timeout,
+                    **dockerfile_build_kwargs(policy),
                 )
                 last_headroom_check = 0.0
                 for chunk in log_gen:
@@ -111,7 +121,8 @@ class CondaBuilder(EnvironmentBuilder):
                     if now - last_headroom_check >= BUILD_HEADROOM_CHECK_SECONDS:
                         last_headroom_check = now
                         try:
-                            check_build_headroom()
+                            if policy.headroom_check:
+                                check_build_headroom()
                         except BuildHeadroomError as exc:
                             try:
                                 log_gen.close()

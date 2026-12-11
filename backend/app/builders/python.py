@@ -5,7 +5,6 @@ import tempfile
 import time
 from pathlib import Path
 
-import docker
 import requests
 from docker.errors import DockerException, ImageNotFound
 
@@ -15,6 +14,11 @@ from app.builders.base import (
     BuildResult,
     EnvironmentBuilder,
     check_build_headroom,
+)
+from app.builders.sandbox import (
+    docker_client,
+    dockerfile_build_kwargs,
+    resolve_build_policy,
 )
 
 logger = logging.getLogger("builders.python")
@@ -69,7 +73,8 @@ class PythonBuilder(EnvironmentBuilder):
             else:
                 (context_dir / DEPENDENCY_FILE).write_bytes(b"")
 
-            client = docker.from_env()
+            policy = resolve_build_policy()
+            client = docker_client(policy)
             try:
                 client.images.get(base_image)
             except ImageNotFound:
@@ -78,11 +83,13 @@ class PythonBuilder(EnvironmentBuilder):
 
             start = time.time()
             build_log_lines: list[str] = [
+                f"[build] sandbox: network={policy.network_mode} "
+                f"daemon={policy.docker_host or 'default'}",
                 f"[build] installing packages from {DEPENDENCY_FILE}"
                 if has_dependencies
                 else (
                     f"[build] no {DEPENDENCY_FILE}: using the runtime's pinned packages"
-                )
+                ),
             ]
             try:
                 image, log_gen = client.images.build(
@@ -92,6 +99,7 @@ class PythonBuilder(EnvironmentBuilder):
                     rm=True,
                     forcerm=True,
                     timeout=timeout,
+                    **dockerfile_build_kwargs(policy),
                 )
                 last_headroom_check = 0.0
                 for chunk in log_gen:
@@ -103,7 +111,8 @@ class PythonBuilder(EnvironmentBuilder):
                     if now - last_headroom_check >= BUILD_HEADROOM_CHECK_SECONDS:
                         last_headroom_check = now
                         try:
-                            check_build_headroom()
+                            if policy.headroom_check:
+                                check_build_headroom()
                         except BuildHeadroomError as exc:
                             # Closing the stream aborts the build server-side;
                             # a build that fills the disk cannot be allowed to
