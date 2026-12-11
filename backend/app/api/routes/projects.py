@@ -16,7 +16,7 @@ from fastapi import (
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_current_user, upload_rate_limit
 from app.auth.policy import (
     PolicyError,
     require_capability,
@@ -505,6 +505,7 @@ def post_project_bundle(
     "/projects/{project_id}/bundles/upload",
     response_model=AnalysisBundleRead,
     status_code=201,
+    dependencies=[Depends(upload_rate_limit)],
 )
 async def post_project_bundle_upload(
     project_id: uuid.UUID,
@@ -1022,6 +1023,7 @@ def get_bundle_files(
 @router.post(
     "/projects/{project_id}/bundles/{bundle_id}/files/upload",
     status_code=200,
+    dependencies=[Depends(upload_rate_limit)],
 )
 def post_bundle_files_upload(
     project_id: uuid.UUID,
@@ -1059,6 +1061,7 @@ def post_bundle_files_upload(
 @router.post(
     "/projects/{project_id}/bundles/{bundle_id}/files/import",
     status_code=200,
+    dependencies=[Depends(upload_rate_limit)],
 )
 def post_bundle_files_import(
     project_id: uuid.UUID,
@@ -1096,6 +1099,7 @@ def post_bundle_files_import(
 @router.post(
     "/projects/{project_id}/bundles/{bundle_id}/files/single",
     status_code=200,
+    dependencies=[Depends(upload_rate_limit)],
 )
 def post_bundle_files_single(
     project_id: uuid.UUID,

@@ -8,7 +8,9 @@ export function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const sessionId = request.cookies.get("session_id");
+  const sessionId =
+    request.cookies.get("__Host-ferry_session") ??
+    request.cookies.get("session_id");
   if (!sessionId) {
     const loginUrl = new URL("/login", request.url);
     return NextResponse.redirect(loginUrl);

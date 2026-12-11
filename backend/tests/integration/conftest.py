@@ -22,6 +22,7 @@ from app.services.session_service import create_session
 @pytest.fixture(scope="session", autouse=True)
 def _setup_database():
     ensure_migrated()
+    _clear_rate_limits()
     session = SessionLocal()
     try:
         for table in reversed(Base.metadata.sorted_tables):
@@ -54,6 +55,31 @@ def _setup_database():
         conn.execute(text("DROP TYPE IF EXISTS capability"))
 
 
+def _clear_rate_limits() -> None:
+    """Remove rate-limit keys between tests.
+
+    The limiter is Redis-backed and shared across the test session, so a test
+    that exhausts a window would otherwise affect the next one.
+    """
+    import redis as redis_lib
+
+    try:
+        client = redis_lib.Redis(
+            host=settings.redis_host,
+            port=settings.redis_port,
+            password=settings.redis_password,
+            db=settings.redis_db,
+            decode_responses=True,
+            socket_connect_timeout=1,
+        )
+        keys = list(client.scan_iter("ratelimit:*"))
+        if keys:
+            client.delete(*keys)
+        client.close()
+    except Exception:  # pragma: no cover - Redis is a test prerequisite
+        pass
+
+
 @pytest.fixture(autouse=True)
 def _clean_tables():
     yield
@@ -70,6 +96,7 @@ def _clean_tables():
         session.commit()
     finally:
         session.close()
+    _clear_rate_limits()
 
 
 @pytest.fixture
@@ -181,6 +208,9 @@ def _make_client(db_session, user):
     test_client = TestClient(app)
     session = create_session(db_session, user.id)
     test_client.cookies.set("session_id", session.id)
+    # Mutating requests require the CSRF header. Tests that exercise its
+    # absence remove it explicitly.
+    test_client.headers.update({settings.csrf_header_name: settings.csrf_header_value})
     return test_client
 
 

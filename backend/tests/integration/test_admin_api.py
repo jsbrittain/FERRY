@@ -167,7 +167,7 @@ class TestAdminUsers:
             json={
                 "email": "new@test.local",
                 "display_name": "New User",
-                "password": "test-secret",
+                "password": "test-secret-123",
                 "roles": ["researcher"],
             },
         )
@@ -186,7 +186,7 @@ class TestAdminUsers:
             json={
                 "email": "default@test.local",
                 "display_name": "Default Role",
-                "password": "test-secret",
+                "password": "test-secret-123",
             },
         )
         assert response.status_code == 201
@@ -204,13 +204,26 @@ class TestAdminUsers:
         )
         assert response.status_code == 422
 
+    def test_password_change_invalidates_sessions(
+        self, client, researcher_client, researcher_user
+    ):
+        assert researcher_client.get("/api/me").status_code == 200
+
+        response = client.put(
+            f"/api/admin/users/{researcher_user.id}",
+            json={"password": "new-researcher-pass"},
+        )
+        assert response.status_code == 200
+
+        assert researcher_client.get("/api/me").status_code == 401
+
     def test_create_user_duplicate_email(self, client, admin_user):
         response = client.post(
             "/api/admin/users",
             json={
                 "email": admin_user.email,
                 "display_name": "Duplicate",
-                "password": "test-secret",
+                "password": "test-secret-123",
             },
         )
         assert response.status_code == 409
@@ -221,7 +234,7 @@ class TestAdminUsers:
             json={
                 "email": "should@fail.local",
                 "display_name": "Should Fail",
-                "password": "test-secret",
+                "password": "test-secret-123",
             },
         )
         assert response.status_code == 403
@@ -246,7 +259,7 @@ class TestAdminUsers:
             json={
                 "email": "mod@test.local",
                 "display_name": "Moderator",
-                "password": "test-secret",
+                "password": "test-secret-123",
                 "roles": ["moderator"],
             },
         )
@@ -263,7 +276,7 @@ class TestAdminUsers:
             json={
                 "email": "maint@test.local",
                 "display_name": "Maintainer",
-                "password": "test-secret",
+                "password": "test-secret-123",
                 "roles": ["maintainer"],
             },
         )
@@ -279,7 +292,7 @@ class TestAdminUsers:
             json={
                 "email": "admin2@test.local",
                 "display_name": "Admin Two",
-                "password": "test-secret",
+                "password": "test-secret-123",
                 "roles": ["admin"],
             },
         )

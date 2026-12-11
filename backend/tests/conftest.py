@@ -7,6 +7,9 @@ os.environ.setdefault("REDIS_PASSWORD", "test-redis")
 os.environ["REDIS_DB"] = "1"
 os.environ.setdefault("SECRET_KEY", "a" * 32)
 os.environ.setdefault("ADMIN_PASSWORD", "test-admin-pw")
+# Integration tests use TestClient over HTTP; a derived Secure cookie would not
+# be sent. The derivation is covered by unit tests instead.
+os.environ["SECURE_COOKIE"] = "false"
 os.environ.setdefault("AUTO_REGISTER_RESOURCES", "false")
 os.environ["EXECUTION_SCRATCH_ENABLED"] = "false"
 _tmp = tempfile.gettempdir()
