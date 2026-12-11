@@ -195,9 +195,18 @@ def test_gc_removes_expired_outputs_and_orphans(
         def remove(self, reference, force=False):
             self.removed.append(reference)
 
+    class FakeApi:
+        def __init__(self):
+            self.cache_prunes = 0
+
+        def prune_builds(self, filters=None):
+            self.cache_prunes += 1
+            return {"SpaceReclaimed": 0}
+
     class FakeClient:
         def __init__(self):
             self.images = FakeImages()
+            self.api = FakeApi()
 
     client = FakeClient()
     report = retention_service.run_gc(
@@ -205,6 +214,7 @@ def test_gc_removes_expired_outputs_and_orphans(
     )
 
     assert not report.errors
+    assert client.api.cache_prunes == 1
     assert not released_dir.exists()
     assert not rejected_dir.exists()
     assert pending_dir.exists()
@@ -234,9 +244,18 @@ def test_gc_removes_orphaned_image_and_clears_terminal_reference(
         def remove(self, reference, force=False):
             self.removed.append(reference)
 
+    class FakeApi:
+        def __init__(self):
+            self.cache_prunes = 0
+
+        def prune_builds(self, filters=None):
+            self.cache_prunes += 1
+            return {"SpaceReclaimed": 0}
+
     class FakeClient:
         def __init__(self):
             self.images = FakeImages()
+            self.api = FakeApi()
 
     client = FakeClient()
     report = retention_service.run_gc(db_session, dry_run=False, docker_client=client)

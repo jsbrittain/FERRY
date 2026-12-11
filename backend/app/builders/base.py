@@ -24,7 +24,7 @@ class BuildResult:
 # consume several times the size of the image it produces (measured: a 3 GiB
 # intermediate RUN with a 132 MiB final image moved ~1.9 GiB of guest disk), and
 # Docker's data root shares a filesystem with PostgreSQL.
-BUILD_HEADROOM_CHECK_SECONDS = 5.0
+BUILD_HEADROOM_CHECK_SECONDS = 2.0
 
 
 class BuildHeadroomError(RuntimeError):

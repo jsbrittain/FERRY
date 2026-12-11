@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     # Unreferenced output/staging directories are collected after this grace
     # period, avoiding a race with a just-created in-flight directory.
     gc_orphan_grace_hours: int = 24
+    # BuildKit cache is not tied to any execution image record, so it is
+    # reclaimed by age during GC. Zero disables the prune.
+    gc_build_cache_retention_hours: int = 168
+    # A build may start only with this much free space beyond the admission
+    # floor: transient build storage is several times the finished image size,
+    # and it is bounded by detection while the build runs.
+    build_headroom_gb: int = 3
     analysis_bundle_root: str = ""
     bundle_store_dir: str = "/var/lib/ferry/bundles"
     data_root: str = "/read-only-data"
