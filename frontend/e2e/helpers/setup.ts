@@ -15,7 +15,11 @@ export const RESOURCE_IDENTIFIER = "demo-surveillance";
 export const ENVIRONMENT_IDENTIFIER = "python-3.13";
 
 async function createApiContext(email: string, password: string): Promise<APIRequestContext> {
-  const ctx = await request.newContext({ baseURL: BASE, ignoreHTTPSErrors: true });
+  const ctx = await request.newContext({
+    baseURL: BASE,
+    ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { "X-FERRY-CSRF": "1" },
+  });
   const resp = await ctx.post("/api/auth/login", { data: { email, password } });
   if (!resp.ok()) throw new Error(`API login failed for ${email}: ${resp.status()}`);
   await ctx.post("/api/terms/platform/accept").catch(() => {});
@@ -43,7 +47,7 @@ export async function createUser(
 ): Promise<void> {
   const ctx = await createApiContext(ADMIN_EMAIL, ADMIN_PASSWORD);
   const resp = await ctx.post("/api/admin/users", {
-    data: { email, display_name: displayName, password: "testpass123", roles },
+    data: { email, display_name: displayName, password: "testpass1234", roles },
   });
   if (!resp.ok() && resp.status() !== 409) {
     throw new Error(`Create user failed: ${resp.status()} ${await resp.text()}`);

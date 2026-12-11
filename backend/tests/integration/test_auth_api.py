@@ -86,6 +86,13 @@ def test_logout(client):
     assert me_response.status_code == 401
 
 
+def test_mutation_requires_csrf_header(client):
+    client.headers.pop(settings.csrf_header_name, None)
+    response = client.post("/api/projects", json={"name": "No CSRF"})
+    assert response.status_code == 403
+    assert response.json()["detail"] == "CSRF check failed"
+
+
 def test_login_rate_limiting(anon_client, db_session):
     hashed = hash_password("rate-test-pw")
     user = User(

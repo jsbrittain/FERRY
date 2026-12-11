@@ -1,6 +1,10 @@
 const API_BASE = "";
 export const API_TIMEOUT_MS = 30000;
 
+// Every mutating request carries this header. The backend rejects unsafe
+// methods without it; login is exempt because no session exists yet.
+const CSRF_HEADERS = { "X-FERRY-CSRF": "1" } as const;
+
 export interface User {
   id: string;
   email: string;
@@ -284,7 +288,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
     const res = await fetch(`${API_BASE}${path}`, {
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...CSRF_HEADERS },
       credentials: "include",
       signal: controller.signal,
       ...options,
@@ -334,6 +338,7 @@ export function logout(): Promise<void> {
   return fetch("/api/auth/logout", {
     method: "POST",
     credentials: "include",
+    headers: CSRF_HEADERS,
   }).then(() => undefined);
 }
 
@@ -561,6 +566,7 @@ export async function uploadProjectBundle(
     method: "POST",
     body: formData,
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
   if (!res.ok) {
     const detail = await res.json().then((b) => b.detail).catch(() => res.statusText);
@@ -586,6 +592,7 @@ export async function detachProjectResource(
   await fetch(`/api/projects/${projectId}/resources/${resourceId}`, {
     method: "DELETE",
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
 }
 
@@ -617,6 +624,7 @@ export async function uploadBundleZip(
     method: "POST",
     body: formData,
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
   if (!res.ok) {
     const detail = await res.json().then((b) => b.detail).catch(() => "Upload failed");
@@ -635,6 +643,7 @@ export async function importBundleZip(
     method: "POST",
     body: formData,
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
   if (!res.ok) {
     const detail = await res.json().then((b) => b.detail).catch(() => "Import failed");
@@ -653,6 +662,7 @@ export async function uploadBundleFile(
     method: "POST",
     body: formData,
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
   if (!res.ok) {
     const detail = await res.json().then((b) => b.detail).catch(() => "Upload failed");
@@ -668,6 +678,7 @@ export async function deleteBundleFile(
   await fetch(`/api/projects/${projectId}/bundles/${bundleId}/files/${encodeURIComponent(path)}`, {
     method: "DELETE",
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
 }
 
@@ -678,6 +689,7 @@ export async function clearBundleFiles(
   await fetch(`/api/projects/${projectId}/bundles/${bundleId}/files`, {
     method: "DELETE",
     credentials: "include",
+    headers: CSRF_HEADERS,
   });
 }
 

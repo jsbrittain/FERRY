@@ -36,10 +36,10 @@ test("Canonical Workflow", async ({ page }) => {
     data: { version: TS.toString(), title: "FERRY Platform Terms", content: "## Terms\n\nBy using this platform you agree." },
   });
   await page.request.post("/api/admin/users", {
-    data: { email: researcherEmail, display_name: "Canonical Researcher", password: "testpass123", roles: ["researcher"] },
+    data: { email: researcherEmail, display_name: "Canonical Researcher", password: "testpass1234", roles: ["researcher"] },
   });
   await page.request.post("/api/admin/users", {
-    data: { email: moderatorEmail, display_name: "Canonical Moderator", password: "testpass123", roles: ["moderator"] },
+    data: { email: moderatorEmail, display_name: "Canonical Moderator", password: "testpass1234", roles: ["moderator"] },
   });
   await page.getByRole("button", { name: "Sign out" }).click();
 
@@ -85,7 +85,7 @@ test("Canonical Workflow", async ({ page }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
 
   // Accept platform + resource terms for the researcher
-  await page.request.post("/api/auth/login", { data: { email: researcherEmail, password: "testpass123" } });
+  await page.request.post("/api/auth/login", { data: { email: researcherEmail, password: "testpass1234" } });
   await page.request.post("/api/terms/platform/accept").catch(() => {});
   const resReq = await page.request.get("/api/resources");
   if (resReq.ok()) {
@@ -97,7 +97,7 @@ test("Canonical Workflow", async ({ page }) => {
   // ===================================================================
   // 3. RESEARCHER — create bundle, validate, submit
   // ===================================================================
-  await login(page, researcherEmail, "testpass123");
+  await login(page, researcherEmail, "testpass1234");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByText(projectName).click();
   await page.getByRole("link", { name: "Analysis" }).click();
@@ -147,11 +147,14 @@ test("Canonical Workflow", async ({ page }) => {
     }
   }
   await page.getByRole("button", { name: "Sign out" }).click();
+  // Let the sign-out redirect settle before authenticating as the moderator;
+  // otherwise the next navigation can be interrupted by it.
+  await page.waitForURL(/\/login/);
 
   // ===================================================================
   // 4. MODERATOR — review and approve bundle
   // ===================================================================
-  await login(page, moderatorEmail, "testpass123");
+  await login(page, moderatorEmail, "testpass1234");
   await page.getByRole("link", { name: "Review", exact: true }).click();
   await page.getByRole("navigation", { name: "Review tabs" }).getByRole("link", { name: "Analyses" }).click();
   await expect(page.getByText("Analysis Operations")).toBeVisible();
@@ -170,7 +173,7 @@ test("Canonical Workflow", async ({ page }) => {
   // ===================================================================
   // 5. RESEARCHER — run approved analysis
   // ===================================================================
-  await login(page, researcherEmail, "testpass123");
+  await login(page, researcherEmail, "testpass1234");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByText(projectName).click();
   await page.getByRole("link", { name: "Analysis" }).click();
@@ -183,7 +186,7 @@ test("Canonical Workflow", async ({ page }) => {
   // ===================================================================
   // 6. MODERATOR — approve output, verify audit
   // ===================================================================
-  await login(page, moderatorEmail, "testpass123");
+  await login(page, moderatorEmail, "testpass1234");
   await page.getByRole("link", { name: "Review", exact: true }).click();
   await page.getByRole("navigation", { name: "Review tabs" }).getByRole("link", { name: "Outputs" }).click();
 
@@ -199,7 +202,7 @@ test("Canonical Workflow", async ({ page }) => {
   // ===================================================================
   // 7. RESEARCHER — download released outputs
   // ===================================================================
-  await login(page, researcherEmail, "testpass123");
+  await login(page, researcherEmail, "testpass1234");
   await page.getByRole("link", { name: "Projects" }).click();
   await page.getByText(projectName).click();
   await page.getByRole("link", { name: "Outputs" }).click();

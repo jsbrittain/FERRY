@@ -29,6 +29,11 @@ class Session(Base):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
+    # Last request that used the session. Nullable so existing rows survive the
+    # migration; the service treats NULL as created_at.
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     user: Mapped["User"] = relationship(lazy="joined")
 

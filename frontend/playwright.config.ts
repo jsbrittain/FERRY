@@ -7,5 +7,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || "https://localhost",
     ignoreHTTPSErrors: true,
+    // Every mutation carries the CSRF header; the backend rejects unsafe
+    // methods without it. Login is exempt.
+    extraHTTPHeaders: { "X-FERRY-CSRF": "1" },
   },
 });

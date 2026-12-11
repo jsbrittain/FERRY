@@ -16,6 +16,7 @@ from app.api.routes.me import router as me_router
 from app.api.routes.projects import router as projects_router
 from app.api.routes.resources import router as resources_router
 from app.api.routes.terms import router as terms_router
+from app.auth.cookies import read_session_id
 from app.auth.dependencies import require_platform_terms_accepted
 from app.auth.policy import PolicyError
 from app.auth.router import router as auth_router
@@ -183,6 +184,31 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
         status_code=500,
         content={"detail": "Internal Server Error"},
     )
+
+
+CSRF_EXEMPT_PATHS = {"/api/auth/login"}
+
+
+@app.middleware("http")
+async def csrf_middleware(request: Request, call_next):
+    """Reject state-changing requests that do not carry the CSRF header.
+
+    The frontend adds it to every mutation. Login is exempt because no session
+    exists yet; logout still requires it.
+    """
+    if (
+        request.method in {"POST", "PUT", "PATCH", "DELETE"}
+        and request.url.path not in CSRF_EXEMPT_PATHS
+        # CSRF protects session-bearing requests. Without a session the
+        # request is unauthenticated and the auth layer answers 401.
+        and read_session_id(request) is not None
+        and request.headers.get(settings.csrf_header_name) != settings.csrf_header_value
+    ):
+        return JSONResponse(
+            status_code=403,
+            content={"detail": "CSRF check failed"},
+        )
+    return await call_next(request)
 
 
 @app.middleware("http")

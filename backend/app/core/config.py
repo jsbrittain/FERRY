@@ -28,9 +28,32 @@ class Settings(BaseSettings):
     admin_password: str = "admin"
     session_ttl_seconds: int = 86400
     max_session_ttl_seconds: int = 604800
-    secure_cookie: bool = False
+    # Idle sessions are discarded after this long without a request. The
+    # absolute cap remains max_session_ttl_seconds.
+    session_idle_seconds: int = 3600
+    secure_cookie: bool | None = None
     rate_limit_max_attempts: int = 10
     rate_limit_window_seconds: int = 300
+    # Per-user limit for bundle uploads. Coarse: it bounds repeated extraction
+    # attempts, not normal file editing.
+    upload_rate_limit_max: int = 60
+    upload_rate_limit_window_seconds: int = 3600
+    # Mutating requests must carry this header. The frontend sends it; the
+    # login endpoint is exempt because no session exists yet.
+    csrf_header_name: str = "X-FERRY-CSRF"
+    csrf_header_value: str = "1"
+
+    @property
+    def cookie_secure(self) -> bool:
+        """Whether session cookies require TLS.
+
+        An explicit SECURE_COOKIE wins; otherwise it follows PUBLIC_URL, so an
+        HTTPS installation is secure by default and a local HTTP development
+        installation still works.
+        """
+        if self.secure_cookie is not None:
+            return self.secure_cookie
+        return self.public_url.startswith("https://")
 
     @field_validator("secret_key")
     @classmethod

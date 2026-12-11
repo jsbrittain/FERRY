@@ -248,7 +248,7 @@ class TestMaintainerCapabilities:
             json={
                 "email": "new@test.local",
                 "display_name": "New",
-                "password": "password123",
+                "password": "researcher-pass-123",
                 "roles": ["researcher"],
             },
         )

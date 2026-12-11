@@ -15,6 +15,7 @@ from app.services.auth_framework_seeder import (
     cleanup_role_derived_capabilities,
     seed_auth_framework,
 )
+from app.services.session_service import cleanup_user_sessions
 
 
 def _assign_roles(db: Session, user: User, roles: list[UserRole]) -> None:
@@ -190,6 +191,10 @@ def update_user(
     if user is None:
         return None
 
+    privileges_changed = (
+        password is not None or roles is not None or advanced_capabilities is not None
+    )
+
     if display_name is not None:
         user.display_name = display_name
 
@@ -204,6 +209,9 @@ def update_user(
         _sync_advanced_capabilities(db, user, advanced_capabilities)
 
     db.commit()
+    # A password or privilege change must not leave older sessions usable.
+    if privileges_changed:
+        cleanup_user_sessions(db, user.id)
     db.refresh(user)
     return user
 

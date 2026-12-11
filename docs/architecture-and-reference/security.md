@@ -46,6 +46,26 @@ The first implementation (`LocalIdentityProvider`) provides:
 * configurable session TTL and absolute maximum lifetime
 * rate-limited login attempts (configurable window and threshold)
 
+Session cookies are named `__Host-ferry_session` when the installation is
+served over HTTPS and `session_id` otherwise. `SECURE_COOKIE` can override the
+derivation from `PUBLIC_URL`; reads accept either name so a deployment can move
+between them without logging everyone out.
+
+Every mutating request must carry `X-FERRY-CSRF: 1`. The frontend sends it;
+`POST /api/auth/login` is exempt because no session exists yet. Requests without
+a session are left to the auth layer, which answers 401.
+
+Login attempts are limited per (client IP, email) with a per-IP exponential
+penalty, backed by Redis with a bounded in-memory fallback. Bundle uploads carry
+a per-user limit.
+
+Sessions slide on use (`SESSION_TTL_SECONDS`) but expire after
+`SESSION_IDLE_SECONDS` of inactivity and never outlive `MAX_SESSION_TTL_SECONDS`
+from creation. A password, role or capability change invalidates existing
+sessions. Passwords must be at least 12 characters.
+
+MFA and institutional SSO are not yet available.
+
 Additional identity providers may be implemented behind the same
 abstraction without changing application code.
 

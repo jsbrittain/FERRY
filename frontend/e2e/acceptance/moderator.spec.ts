@@ -24,7 +24,7 @@ test("Moderator Acceptance", async ({ page }) => {
   await createAndSubmitBundle(project.id, analysisName);
 
   // Login as moderator
-  await login(page, moderatorEmail, "testpass123");
+  await login(page, moderatorEmail, "testpass1234");
   await expect(page.getByTestId("header-user-name")).toBeVisible();
 
   // Navigate to Review → Analyses

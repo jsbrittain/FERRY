@@ -11,7 +11,7 @@ import {
 const BASE = process.env.PLAYWRIGHT_BASE_URL || "https://localhost";
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "admin@ferry.local";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "admin";
-const MODERATOR_PASSWORD = "testpass123";
+const MODERATOR_PASSWORD = "testpass1234";
 const MAINTAINER_EMAIL =
   process.env.MAINTAINER_EMAIL || "maintainer@ferry.local";
 const MAINTAINER_PASSWORD = process.env.MAINTAINER_PASSWORD || "maintainer";
@@ -24,6 +24,7 @@ async function createApiContext(
   const ctx = await request.newContext({
     baseURL: BASE,
     ignoreHTTPSErrors: true,
+    extraHTTPHeaders: { "X-FERRY-CSRF": "1" },
   });
   const resp = await ctx.post("/api/auth/login", { data: { email, password } });
   if (!resp.ok()) throw new Error(`API login failed for ${email}: ${resp.status()}`);
@@ -208,7 +209,7 @@ export async function approveAndReleaseOutputSetForBundle(
   projectId: string,
 ): Promise<void> {
   const moderatorEmail = `release-moderator-${Date.now()}@setup.local`;
-  const moderatorPassword = "testpass123";
+  const moderatorPassword = "testpass1234";
   const adminCtx = await createApiContext(ADMIN_EMAIL, ADMIN_PASSWORD);
   const userResp = await adminCtx.post("/api/admin/users", {
     data: {
