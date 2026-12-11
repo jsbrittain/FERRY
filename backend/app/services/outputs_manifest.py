@@ -37,6 +37,9 @@ def read_outputs_manifest(bundle_path: Path) -> list[str] | None:
             f"{OUTPUTS_FILENAME} must contain a top-level 'outputs' list"
         )
     outputs = data["outputs"]
+    if outputs is None:
+        # "outputs:" with no entries is an explicit empty declaration.
+        return []
     if not isinstance(outputs, list):
         raise OutputsManifestError(f"'outputs' in {OUTPUTS_FILENAME} must be a list")
 

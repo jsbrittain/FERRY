@@ -31,6 +31,11 @@ def test_empty_list_is_a_valid_declaration(tmp_path):
     assert read_outputs_manifest(tmp_path) == []
 
 
+def test_empty_key_is_an_empty_declaration(tmp_path):
+    _write(tmp_path, "outputs:\n")
+    assert read_outputs_manifest(tmp_path) == []
+
+
 def test_rejects_absolute_paths(tmp_path):
     _write(tmp_path, "outputs:\n  - /etc/passwd\n")
     with pytest.raises(OutputsManifestError):

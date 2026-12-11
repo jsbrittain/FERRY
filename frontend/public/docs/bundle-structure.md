@@ -61,7 +61,8 @@ outputs:
 Paths are relative to `/output`; absolute paths and `..` are rejected. The
 declaration is reviewed with the bundle. If it is missing, the output set is
 flagged and the reviewer is told the unexpected-file check could not run. An
-empty list declares that the analysis produces no outputs.
+empty list (`outputs: []` or a bare `outputs:` key) declares that the analysis
+produces no outputs.
 
 
 ### Dependencies
