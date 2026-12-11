@@ -176,6 +176,26 @@ echo "Building analysis container images..."
 # The image tag is the runtime version and lives in the environment's manifest;
 # it is not derived here. A rebuilt runtime must carry a new tag, because the
 # tag is part of the execution-image cache key.
+#
+# Build policy: mirror app/builders/sandbox.py. `docker build` exposes the
+# network policy but not build-container memory/CPU limits. Runtime images are
+# built on the local daemon (the one the worker uses), so BUILD_DOCKER_HOST
+# applies only to per-bundle builds, not to provisioning.
+#
+# The docker build CLI uses BuildKit, which accepts none/host/default but not
+# bridge or a custom network name for a single build. Apply what it supports
+# and warn for the rest rather than failing the install.
+BUILD_NETWORK_MODE="$(sed -n 's/^BUILD_NETWORK_MODE=//p' .env 2>/dev/null | tail -1)"
+BUILD_NETWORK_MODE="${BUILD_NETWORK_MODE:-bridge}"
+BUILD_NETWORK_ARG=""
+case "$BUILD_NETWORK_MODE" in
+    ""|bridge|default) ;;
+    none|host) BUILD_NETWORK_ARG="--network $BUILD_NETWORK_MODE" ;;
+    *)
+        echo "  WARNING: BuildKit cannot apply network '$BUILD_NETWORK_MODE' to a single build." >&2
+        echo "           Runtime images will use the default build network." >&2
+        ;;
+esac
 _context_sha() {
     (
         cd "$1" &&
@@ -203,7 +223,8 @@ for dir in "$REPO_ROOT"/execution-environments/*/; do
     fi
 
     echo "  Building $tag..."
-    docker build --label "ferry.context-sha=$sha" -t "$tag" "$dir"
+    docker build $BUILD_NETWORK_ARG \
+        --label "ferry.context-sha=$sha" -t "$tag" "$dir"
 done
 
 ###############################################################################

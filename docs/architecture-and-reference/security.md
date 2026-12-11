@@ -288,6 +288,21 @@ kernel, and a separate build host is the only full mitigation. The host-daemon
 path also does not expose build-container memory limits through the Docker SDK,
 so those bounds apply to container-based builds only.
 
+Runtime images are provisioned by `bootstrap.sh` with the same
+`BUILD_NETWORK_MODE` where the build backend supports it (`none` or `host`).
+The `docker build` CLI uses BuildKit, which cannot apply `bridge` or a custom
+network name to a single build; those fall back to the default build network
+with a warning. Per-bundle builds use the Docker SDK's classic builder, which
+does support the configured network. Runtime images always build on the local
+daemon, because that is the daemon the worker uses; `BUILD_DOCKER_HOST`
+therefore applies only to per-bundle builds.
+
+Python bundles may pin dependencies with hashes
+(`pip-compile --generate-hashes`). The builder installs `requirements.txt`
+unchanged, so pip enforces the hashes and the resolved set is reproducible.
+`uv.lock` and `conda-lock` are not supported by the current runtime images,
+which ship pip and micromamba respectively.
+
 ### Scratch provisioning
 
 The host runs a root-owned XFS scratch provisioner with a Unix-socket API. The
