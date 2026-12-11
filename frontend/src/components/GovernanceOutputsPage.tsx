@@ -185,10 +185,14 @@ export default function GovernanceOutputsPage() {
     }
     try {
       const set = allSets.find((s) => s.id === id);
-      const outputSet =
-        set?.status === "pending_review"
-          ? await recheckOutputSetPolicy(id).catch(() => getAdminOutputSet(id))
-          : await getAdminOutputSet(id);
+      const needsRecheck =
+        set?.status === "pending_review" &&
+        (!policyVersion ||
+          !set.policy_version ||
+          set.policy_version !== policyVersion);
+      const outputSet = needsRecheck
+        ? await recheckOutputSetPolicy(id).catch(() => getAdminOutputSet(id))
+        : await getAdminOutputSet(id);
       setExpandedData((prev) => ({ ...prev, [id]: outputSet }));
       setAllSets((prev) =>
         prev.map((s) =>
