@@ -60,6 +60,7 @@ from app.services.output_set_service import (
 from app.services.output_set_service import (
     register_output as register_set_output,
 )
+from app.services.output_policy_service import evaluate_output_set
 from app.services.platform_settings_service import get_setting_bool
 from app.services.runtime_digest_service import refresh_runtime_digests
 from app.services.scratch_service import ScratchClient, ScratchError
@@ -1265,6 +1266,13 @@ def execute_request(db: Session, request: ExecutionRequest) -> None:
         resource_type="output_set",
         resource_id=output_set.id,
         metadata={"file_count": output_count},
+    )
+    evaluate_output_set(
+        db,
+        output_set,
+        root=output_dir,
+        stage="registration",
+        actor_id=WORKER_USER_ID,
     )
     db.commit()
     _emit_execution_event(

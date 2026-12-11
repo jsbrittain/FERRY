@@ -16,8 +16,7 @@ Every action in the platform requires a specific capability:
 | `bundle.review` | Approve, reject, or supersede bundles |
 | `execution.run` | Request execution of approved bundles |
 | `output.review` | Approve or reject output sets |
-| `output.release` | Release approved outputs to researchers |
-| `validation.run` | Run advisory validation against representative datasets |
+| `output.release` | Reserved; approval releases outputs automatically |
 | `environment.manage` | Manage execution environments |
 | `data.manage` | Manage data resources |
 | `user.manage` | Manage user accounts |
@@ -25,8 +24,8 @@ Every action in the platform requires a specific capability:
 | `build.customize` | Use Custom Build strategy for bundles |
 
 Your account's capabilities depend on your role. Researchers typically have
-`project.manage`, `bundle.create`, `bundle.submit`, `execution.run`, and
-`validation.run`.
+`bundle.create`, `bundle.submit`, and `execution.run`. Creating projects and
+managing membership require `project.manage` and `project.members.manage`.
 
 ### Two-Stage Approval
 
@@ -36,6 +35,24 @@ All analyses pass through two independent approval stages:
 2. **Output Approval** — A reviewer checks the results before they can be released.
 
 This ensures no code executes and no data leaves without human oversight.
+
+### Release Policy
+
+Before an Output Set is released, FERRY runs deterministic checks on the exact
+files that will leave the platform:
+
+- every file is declared by the bundle;
+- no executables, archives, or blocked file types;
+- per-file and total size limits;
+- tabular row and column limits;
+- possible identifiers (email, phone, postcode, date);
+- encoded blobs;
+- size or file-count anomalies against the previous release.
+
+A **block** prevents release; a **flag** is advisory and is shown to the
+reviewer. The policy version is recorded with the release, and every non-pass
+result is audited. The checks are heuristics: they complement, not replace,
+human review.
 
 ### Terms of Service
 

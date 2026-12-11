@@ -43,6 +43,7 @@ class AuditEventType(str, enum.Enum):
     OUTPUT_SET_APPROVED = "output_set.approved"
     OUTPUT_SET_REJECTED = "output_set.rejected"
     OUTPUT_SET_RELEASED = "output_set.released"
+    OUTPUT_SET_POLICY_FLAGGED = "output_set.policy_flagged"
 
     USER_CREATED = "user.created"
     USER_UPDATED = "user.updated"

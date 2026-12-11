@@ -52,6 +52,31 @@ function statusBadge(status: string): { background: string; color: string; label
   }
 }
 
+function policyBadge(status?: string): { background: string; color: string; label: string } {
+  switch (status) {
+    case "pass":
+      return { background: "#d4edda", color: "#155724", label: "Passed" };
+    case "block":
+      return { background: "#f8d7da", color: "#721c24", label: "Blocked" };
+    case "flag":
+      return { background: "#fff3cd", color: "#856404", label: "Flagged" };
+    default:
+      return { background: "#f0f0f0", color: "#666", label: "Not checked" };
+  }
+}
+
+function formatBytes(value?: number): string {
+  if (!value) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
 const STATUS_FILTERS = [
   { key: "all", label: "All" },
   { key: "pending_review", label: "Pending Review" },
@@ -347,6 +372,7 @@ export default function GovernanceOutputsPage() {
                 <th>Analysis</th>
                 <th>Files</th>
                 <th>Status</th>
+                <th>Policy</th>
                 <th>Inspect</th>
               </tr>
             </thead>
@@ -391,6 +417,26 @@ export default function GovernanceOutputsPage() {
                       >
                         {badge.label}
                       </span>
+                    </td>
+                    <td>
+                      {(() => {
+                        const policy = policyBadge(s.policy_report?.status);
+                        return (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "2px 8px",
+                              borderRadius: "4px",
+                              fontSize: "0.8rem",
+                              fontWeight: 600,
+                              background: policy.background,
+                              color: policy.color,
+                            }}
+                          >
+                            {policy.label}
+                          </span>
+                        );
+                      })()}
                     </td>
                     <td>
                       <button
@@ -533,6 +579,131 @@ export default function GovernanceOutputsPage() {
                     to inspect them using external tools.
                   </div>
                 )}
+
+                {/* Release policy */}
+                <section
+                  aria-label="Release Policy"
+                  style={{ marginBottom: "var(--spacing-lg)" }}
+                >
+                  <h3
+                    style={{
+                      fontSize: "0.95rem",
+                      fontWeight: 600,
+                      marginTop: 0,
+                      marginBottom: "var(--spacing-sm)",
+                    }}
+                  >
+                    Release policy
+                  </h3>
+                  {os?.policy_report?.status ? (
+                    <>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "12px",
+                          alignItems: "center",
+                          flexWrap: "wrap",
+                          marginBottom: "var(--spacing-sm)",
+                        }}
+                      >
+                        {(() => {
+                          const policy = policyBadge(os.policy_report?.status);
+                          return (
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "2px 8px",
+                                borderRadius: "4px",
+                                fontSize: "0.8rem",
+                                fontWeight: 600,
+                                background: policy.background,
+                                color: policy.color,
+                              }}
+                            >
+                              {policy.label}
+                            </span>
+                          );
+                        })()}
+                        <span
+                          style={{
+                            color: "var(--color-text-secondary)",
+                            fontSize: "0.8rem",
+                          }}
+                        >
+                          v{os.policy_report.version || "?"} ·{" "}
+                          {os.policy_report.checked_files ?? 0} file(s) ·{" "}
+                          {formatBytes(os.policy_report.total_bytes)}
+                        </span>
+                      </div>
+                      {os.policy_report.findings &&
+                      os.policy_report.findings.length > 0 ? (
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: "1.2rem",
+                            fontSize: "0.82rem",
+                            lineHeight: 1.6,
+                          }}
+                        >
+                          {os.policy_report.findings.map((finding, index) => (
+                            <li
+                              key={`${finding.rule}-${index}`}
+                              style={{
+                                color:
+                                  finding.severity === "block"
+                                    ? "#c62828"
+                                    : "#856404",
+                              }}
+                            >
+                              <strong>
+                                {finding.severity === "block" ? "Block" : "Flag"}:
+                              </strong>{" "}
+                              {finding.message}
+                              {finding.path ? (
+                                <span
+                                  style={{
+                                    color: "var(--color-text-secondary)",
+                                  }}
+                                >
+                                  {" "}
+                                  ({finding.path})
+                                </span>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: "0.82rem",
+                            color: "var(--color-text-secondary)",
+                          }}
+                        >
+                          No findings.
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          fontSize: "0.75rem",
+                          color: "var(--color-text-secondary)",
+                          marginTop: "var(--spacing-xs)",
+                        }}
+                      >
+                        Deterministic checks at registration and release. A block
+                        prevents release; a flag is advisory for the reviewer.
+                      </div>
+                    </>
+                  ) : (
+                    <div
+                      style={{
+                        fontSize: "0.82rem",
+                        color: "var(--color-text-secondary)",
+                      }}
+                    >
+                      Not evaluated yet.
+                    </div>
+                  )}
+                </section>
 
                 {/* Artefacts with file inspection */}
                 {outputs.length > 0 && (

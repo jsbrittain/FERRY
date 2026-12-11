@@ -490,10 +490,13 @@ Execution events record the externally significant outcomes of running approved 
 
 Output events record the governance lifecycle of execution results. Approval is the human governance decision; it also performs the release, so `output_set.approved` and `output_set.released` are emitted together for one action. The separate release operation is retained internally in case the governance model is split again.
 
+Every Output Set is also checked by a deterministic release policy at registration and again immediately before the release package is built. The report is stored on the Output Set (`policy_report`, `policy_version`) and shown in the review panel. A block refuses release; a flag is advisory. A non-pass result emits `output_set.policy_flagged` with the rules that fired.
+
 - `output_set.created`
 - `output_set.approved`
 - `output_set.rejected`
 - `output_set.released`
+- `output_set.policy_flagged`
 
 #### User Administration
 

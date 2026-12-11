@@ -25,6 +25,8 @@ class OutputSetRead(BaseModel):
     status: OutputSetStatus
     release_package_size: int | None
     rejection_reason: str | None = None
+    policy_report: dict = {}
+    policy_version: str = ""
     outputs: List[OutputRead]
     file_count: int
     requested_by_id: uuid.UUID | None = None
@@ -43,6 +45,8 @@ class OutputSetListItem(BaseModel):
     status: OutputSetStatus
     file_count: int
     rejection_reason: str | None = None
+    policy_report: dict = {}
+    policy_version: str = ""
     release_package_size: int | None
     requested_by_id: uuid.UUID | None = None
     project_name: str = ""

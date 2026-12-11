@@ -193,6 +193,9 @@ test("Canonical Workflow", async ({ page }) => {
   const setRow = page.locator("tr").filter({ hasText: analysisName }).first();
   await expect(setRow).toBeVisible({ timeout: 30_000 });
   await setRow.getByRole("button", { name: "Inspect" }).click();
+  const policySection = page.getByRole("region", { name: "Release Policy" });
+  await expect(policySection).toBeVisible();
+  await expect(policySection.getByText("Passed")).toBeVisible();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await page.getByRole("button", { name: "Approve and Release", exact: true }).click();
   await expect(setRow.getByText("Released")).toBeVisible();

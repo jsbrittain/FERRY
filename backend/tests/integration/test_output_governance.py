@@ -97,6 +97,7 @@ def test_approval_releases_and_records_both_audit_events(
     body = response.json()
     assert body["status"] == "released"
     assert body["release_package_size"] > 0
+    assert body["policy_report"]["status"] == "pass"
 
     db_session.refresh(pending_output_set)
     assert pending_output_set.status is OutputSetStatus.RELEASED
@@ -121,3 +122,71 @@ def test_approval_releases_and_records_both_audit_events(
 def test_public_release_endpoint_is_gone(client, pending_output_set):
     response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/release")
     assert response.status_code in (404, 405)
+
+
+def _prepare_output_dir(tmp_path, output_set):
+    output_dir = tmp_path / "outputs" / str(output_set.execution_request_id)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return output_dir
+
+
+def test_policy_blocks_executable_output(
+    client, db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    (output_dir / "payload.bin").write_bytes(b"\x7fELF" + b"\x00" * 32)
+
+    response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/approve")
+
+    assert response.status_code == 422
+    assert "Release blocked by policy" in response.json()["detail"]
+
+    db_session.refresh(pending_output_set)
+    assert pending_output_set.status is OutputSetStatus.PENDING_REVIEW
+    assert pending_output_set.policy_report["status"] == "block"
+    assert not (tmp_path / "releases" / f"{pending_output_set.id}.zip").exists()
+
+    events = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == pending_output_set.id,
+            AuditEvent.event_type == AuditEventType.OUTPUT_SET_POLICY_FLAGGED,
+        )
+        .all()
+    )
+    assert events
+
+
+def test_policy_flag_is_recorded_and_release_proceeds(
+    client, db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    (output_dir / "records.csv").write_text("email\nalice@example.org\n")
+
+    response = client.post(f"/api/admin/output-sets/{pending_output_set.id}/approve")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "released"
+    assert body["policy_report"]["status"] == "flag"
+    assert any(
+        finding["rule"] == "possible_email"
+        for finding in body["policy_report"]["findings"]
+    )
+
+    events = (
+        db_session.query(AuditEvent)
+        .filter(AuditEvent.resource_id == pending_output_set.id)
+        .all()
+    )
+    event_types = {event.event_type for event in events}
+    assert AuditEventType.OUTPUT_SET_POLICY_FLAGGED in event_types
+    assert AuditEventType.OUTPUT_SET_APPROVED in event_types

@@ -158,6 +158,23 @@ Moderator approves → RELEASED (ZIP package created, results available)
 Researcher downloads ZIP
 ```
 
+### Output Release Policy
+
+Every Output Set is checked by a deterministic policy when the worker registers
+it and again immediately before the release package is built. The report is
+stored on the Output Set (`policy_report`, `policy_version`) and shown to the
+reviewer.
+
+Checks cover declared outputs versus actual files, blocked extensions and
+executable or archive content, per-file and total size limits, tabular row and
+column caps, possible identifiers, encoded blobs, and size or file-count
+anomalies against the previous release.
+
+A finding is a **flag** (advisory; release proceeds) or a **block** (release is
+refused). A non-pass result emits an `output_set.policy_flagged` audit event
+with the rules that fired. The local LLM advisory is separate and optional; the
+policy runs regardless. The checks are heuristics and complement human review.
+
 ---
 
 ## Audit

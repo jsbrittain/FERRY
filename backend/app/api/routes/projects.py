@@ -793,6 +793,8 @@ def get_project_output_sets(
                 status=s.status,
                 file_count=len(s.outputs) if s.outputs else 0,
                 release_package_size=s.release_package_size,
+                policy_report=s.policy_report or {},
+                policy_version=s.policy_version or "",
                 created_at=s.created_at,
                 updated_at=s.updated_at,
             )
@@ -851,6 +853,8 @@ def get_execution_request_outputs(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,

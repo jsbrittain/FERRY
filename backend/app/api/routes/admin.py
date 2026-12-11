@@ -524,6 +524,8 @@ def list_admin_output_sets(
                 file_count=len(s.outputs) if s.outputs else 0,
                 release_package_size=s.release_package_size,
                 rejection_reason=s.rejection_reason,
+                policy_report=s.policy_report or {},
+                policy_version=s.policy_version or "",
                 requested_by_id=req.requested_by_id if req else None,
                 project_name=req.project.name if req and req.project else "",
                 created_at=s.created_at,
@@ -564,6 +566,8 @@ def get_admin_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -615,6 +619,8 @@ def list_admin_execution_request_outputs(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -695,7 +701,7 @@ def post_admin_approve_output_set(
             detail="You cannot moderate your own work",
         )
     try:
-        approve_and_release_output_set(db, output_set)
+        approve_and_release_output_set(db, output_set, actor_id=current_user.id)
     except (ValueError, OSError) as e:
         db.rollback()
         raise HTTPException(
@@ -743,6 +749,8 @@ def post_admin_approve_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -823,6 +831,8 @@ def post_admin_reject_output_set(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,
@@ -874,6 +884,8 @@ def post_output_set_ai_review(
         status=output_set.status,
         release_package_size=output_set.release_package_size,
         rejection_reason=output_set.rejection_reason,
+        policy_report=output_set.policy_report or {},
+        policy_version=output_set.policy_version or "",
         outputs=[
             OutputRead(
                 id=o.id,

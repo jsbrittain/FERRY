@@ -230,6 +230,22 @@ export interface Output {
   created_at: string;
 }
 
+export interface PolicyFinding {
+  rule: string;
+  severity: string;
+  message: string;
+  path?: string | null;
+}
+
+export interface ReleasePolicyReport {
+  version?: string;
+  status?: string;
+  findings?: PolicyFinding[];
+  checked_files?: number;
+  total_bytes?: number;
+  evaluated_at?: string;
+}
+
 export interface OutputSet {
   id: string;
   execution_request_id: string;
@@ -237,6 +253,8 @@ export interface OutputSet {
   status: string;
   release_package_size: number | null;
   rejection_reason?: string | null;
+  policy_report?: ReleasePolicyReport;
+  policy_version?: string;
   outputs: Output[];
   file_count: number;
   requested_by_id?: string;
@@ -254,6 +272,8 @@ export interface OutputSetListItem {
   file_count: number;
   release_package_size: number | null;
   rejection_reason?: string | null;
+  policy_report?: ReleasePolicyReport;
+  policy_version?: string;
   requested_by_id?: string;
   project_name?: string;
   ai_review?: AIOutputSetReview | null;
