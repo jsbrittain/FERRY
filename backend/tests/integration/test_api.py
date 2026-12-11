@@ -46,3 +46,17 @@ def test_health_reports_degraded_storage(client, monkeypatch):
     assert data["status"] == "degraded"
     assert data["storage"] == "low"
     assert data["free_disk_gb"] == 1.2
+
+
+def test_release_policy_requires_auth(anon_client):
+    assert anon_client.get("/api/release-policy").status_code == 401
+
+
+def test_release_policy_summary(client):
+    response = client.get("/api/release-policy")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["version"] == "2026.12.1"
+    assert any(check["result"] == "block" for check in data["checks"])
+    assert any(check["result"] == "flag" for check in data["checks"])

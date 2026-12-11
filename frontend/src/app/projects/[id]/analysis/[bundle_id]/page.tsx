@@ -28,6 +28,8 @@ import {
   createExecutionRequest,
   updateProjectBundle,
   checkResourceTerms,
+  getReleasePolicy,
+  ReleasePolicySummary,
 } from "@/lib/api";
 import { formatBundleStatus, bundleStatusStyle } from "@/lib/status";
 import LogViewer from "@/components/LogViewer";
@@ -55,6 +57,9 @@ export default function AnalysisDetailPage() {
   const [projectResources, setProjectResources] = useState<DataResource[]>([]);
   const [selectedResources, setSelectedResources] = useState<string[]>([]);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [releasePolicy, setReleasePolicy] = useState<ReleasePolicySummary | null>(
+    null,
+  );
 
   const initializedRef = useRef(false);
 
@@ -322,6 +327,7 @@ export default function AnalysisDetailPage() {
   useEffect(() => {
     if (bundle?.status === "draft") {
       getExecutionEnvironments().then(setEnvironments).catch(() => {});
+      getReleasePolicy().then(setReleasePolicy).catch(() => {});
       getProjectResources(projectId)
         .then(setProjectResources)
         .catch(() => {});
@@ -1366,6 +1372,67 @@ export default function AnalysisDetailPage() {
             </div>
           </div>
         </div>
+
+        {releasePolicy && (
+          <div className="card" style={{ marginBottom: "var(--spacing-lg)" }}>
+            <h3
+              style={{
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.05em",
+                color: "var(--color-text-secondary)",
+                marginBottom: "var(--spacing-sm)",
+              }}
+            >
+              Release policy
+            </h3>
+            <div
+              style={{
+                color: "var(--color-text-secondary)",
+                fontSize: "0.85rem",
+                lineHeight: 1.6,
+              }}
+            >
+              Outputs are checked when execution completes and again immediately
+              before release. The current policy is{" "}
+              <strong>v{releasePolicy.version}</strong>. A <strong>flag</strong>{" "}
+              is advisory; a <strong>block</strong> refuses release.
+            </div>
+            <ul
+              style={{
+                marginTop: "var(--spacing-sm)",
+                paddingLeft: "1.2rem",
+                fontSize: "0.85rem",
+                lineHeight: 1.6,
+              }}
+            >
+              {releasePolicy.checks.map((check) => (
+                <li key={check.label}>
+                  <strong>{check.label}</strong> — {check.description}{" "}
+                  <span
+                    style={{
+                      color: check.result === "block" ? "#c62828" : "#856404",
+                      fontWeight: 600,
+                    }}
+                  >
+                    ({check.result === "block" ? "Block" : "Flag"})
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <Link
+              href="/docs/governance-overview#release-policy"
+              style={{
+                color: "var(--color-primary)",
+                textDecoration: "none",
+                fontSize: "0.85rem",
+              }}
+            >
+              Read the full release policy →
+            </Link>
+          </div>
+        )}
 
         <div style={{ display: "flex", gap: "var(--spacing-xl)", marginBottom: "var(--spacing-lg)", color: "var(--color-text-secondary)", fontSize: "0.85rem" }}>
           <div>

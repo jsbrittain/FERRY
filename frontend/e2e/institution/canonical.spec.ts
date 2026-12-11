@@ -123,6 +123,9 @@ test("Canonical Workflow", async ({ page }) => {
   await page.waitForURL(/\/projects\/[^/]+\/analysis$/);
   await page.getByText(analysisName).click();
   await page.waitForURL(/\/projects\/[^/]+\/analysis\/[^/]+$/);
+  await expect(
+    page.getByRole("heading", { name: "Release policy" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Submit for Review" }).click();
   await expect(page.getByText("Submitted")).toBeVisible();
 

@@ -10,6 +10,15 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function headingId(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/`/g, "")
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
+}
+
 function renderInline(text: string): string {
   return escapeHtml(text)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
@@ -129,17 +138,20 @@ export function renderMarkdown(md: string): string {
 
     if (line.startsWith("### ")) {
       closeList();
-      html.push(`<h3>${renderInline(line.slice(4).trim())}</h3>`);
+      const raw = line.slice(4).trim();
+      html.push(`<h3 id="${headingId(raw)}">${renderInline(raw)}</h3>`);
       continue;
     }
     if (line.startsWith("## ")) {
       closeList();
-      html.push(`<h2>${renderInline(line.slice(3).trim())}</h2>`);
+      const raw = line.slice(3).trim();
+      html.push(`<h2 id="${headingId(raw)}">${renderInline(raw)}</h2>`);
       continue;
     }
     if (line.startsWith("# ")) {
       closeList();
-      html.push(`<h1>${renderInline(line.slice(2).trim())}</h1>`);
+      const raw = line.slice(2).trim();
+      html.push(`<h1 id="${headingId(raw)}">${renderInline(raw)}</h1>`);
       continue;
     }
 

@@ -26,7 +26,8 @@ const docs = [
   {
     slug: "governance-overview",
     title: "Governance Overview",
-    description: "How institutional governance applies to your research.",
+    description:
+      "Approval stages, the release policy, terms of service and the audit trail.",
   },
 ];
 

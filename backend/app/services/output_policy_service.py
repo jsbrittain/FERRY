@@ -138,6 +138,50 @@ class PolicyReport:
         }
 
 
+POLICY_CHECKS = [
+    {
+        "label": "Declared outputs",
+        "result": "flag",
+        "description": "Files that are not listed as outputs in the bundle.",
+    },
+    {
+        "label": "File types",
+        "result": "block",
+        "description": "Executables, binaries and undeclared archives.",
+    },
+    {
+        "label": "Size",
+        "result": "block",
+        "description": "A file or the whole set above the platform limit.",
+    },
+    {
+        "label": "Table shape",
+        "result": "flag",
+        "description": "Too many rows or columns in a table.",
+    },
+    {
+        "label": "Identifiers",
+        "result": "flag",
+        "description": "Email addresses, phone numbers, postcodes or dates.",
+    },
+    {
+        "label": "Encoded content",
+        "result": "flag",
+        "description": "Long base64-like blocks.",
+    },
+    {
+        "label": "Anomaly",
+        "result": "flag",
+        "description": "A set much larger than the previous release.",
+    },
+]
+
+
+def policy_summary() -> dict:
+    """The user-facing summary of the current policy."""
+    return {"version": POLICY_VERSION, "checks": POLICY_CHECKS}
+
+
 def _normalise(path: str) -> str:
     return path.strip().lstrip("./").replace("\\", "/")
 

@@ -1,20 +1,23 @@
 ## Submission Workflow
 
-The submission workflow ensures every analysis is reviewed before execution and every output is reviewed before release.
+The submission workflow ensures every analysis is reviewed before execution and
+every output is reviewed before release.
 
-### Step 1 — Create a Project
+### Step 1 — Get a project
 
-Create a Project from the [Projects](/projects) page. This is your team's collaborative workspace.
+A project is created by a user with the project-management responsibility (a
+maintainer or administrator), who adds you as a member. The project is your
+team's collaborative workspace.
 
-### Step 2 — Attach Data Resources
+### Step 2 — Attach data resources
 
 Attach the [Data Resources](/resources) you need for your analysis.
 
 Dataset [Terms of Service](/terms) must be accepted before attaching.
 
-### Step 3 — Create a Draft Bundle
+### Step 3 — Create a draft bundle
 
-Create a new Draft Bundle from the Project's Analysis tab.
+Create a new Draft Bundle from the project's Analysis tab.
 
 Configure:
 
@@ -23,36 +26,26 @@ Configure:
 - Referenced Data Resources
 - Build strategy
 
-### Step 4 — Upload Your Code
+### Step 4 — Upload your code
 
-Upload your Analysis Bundle ZIP. You can also manage individual files within the workspace.
+Upload your Analysis Bundle ZIP. You can also manage individual files within the
+workspace.
 
-### Step 5 — Validate (Optional)
+### Step 5 — Submit for review
 
-Before submitting, you can run an advisory **Validation** against representative datasets.
-This verifies that your analysis code executes successfully. Validation uses the same
-execution pipeline as governed production but never accesses sensitive data.
+Submitting builds the execution environment and runs static checks. Nothing is
+executed against data. If either fails, the bundle returns to draft with the
+reason so you can fix it and resubmit.
 
-Results include execution logs and output files. A "Validated" indicator confirms
-your bundle was consistent at the time of validation.
+### Step 6 — Review
 
-### Step 6 — Submit for Review
-
-Submit your draft. A reviewer with the appropriate capability will review your bundle.
-
-The reviewer may:
+A reviewer may:
 
 - **Approve** the bundle for execution.
 - **Reject** the bundle with feedback.
 - **Supersede** an approved bundle (replacing it with an updated version).
 
-### Step 7 — Request Execution
-
-An authorised user requests execution of the approved bundle. Before execution,
-the Worker automatically builds a reusable execution image from your bundle's
-dependency specification (Institutional Build) or your custom Dockerfile (Custom Build).
-
-### Step 8 — Execution
+### Step 7 — Execution
 
 The Worker runs your analysis in an isolated container with:
 
@@ -60,14 +53,20 @@ The Worker runs your analysis in an isolated container with:
 - Read-only data mounts
 - Resource limits (CPU, memory, PIDs)
 
-### Step 9 — Output Review
+### Step 8 — Output review and release policy
 
-Execution outputs are collected into an Output Set. A reviewer approves or rejects the outputs.
+Execution outputs are collected into an Output Set. Before anything is
+released, the [release policy](/docs/governance-overview#release-policy) checks
+the exact files that will leave the platform. A **flag** is advisory; a
+**block** refuses the release until the output is corrected. The report is
+shown to the reviewer.
 
-### Step 10 — Release and Download
+### Step 9 — Release and download
 
-Approved outputs are released. You can download a release package containing your results and execution metadata.
+Approved outputs are released. You can download a release package containing
+your results and execution metadata.
 
-### Audit Trail
+### Audit trail
 
-Every governance action is recorded in the [Audit Log](/admin/audit) for institutional accountability.
+Every governance action is recorded in the project's Audit tab for
+institutional accountability.

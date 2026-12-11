@@ -1156,6 +1156,23 @@ export async function checkResourceTerms(resourceIdentifiers: string[]): Promise
   return request(`/api/terms/check?resource_ids=${resourceIdentifiers.join(",")}`);
 }
 
+// --- Release policy ----------------------------------------------------------
+
+export interface ReleasePolicyCheck {
+  label: string;
+  result: "flag" | "block";
+  description: string;
+}
+
+export interface ReleasePolicySummary {
+  version: string;
+  checks: ReleasePolicyCheck[];
+}
+
+export function getReleasePolicy(): Promise<ReleasePolicySummary> {
+  return request<ReleasePolicySummary>("/api/release-policy");
+}
+
 // --- AI Status ----------------------------------------------------------------
 
 export interface AIStatus {

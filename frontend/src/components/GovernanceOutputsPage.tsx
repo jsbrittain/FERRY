@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
 import {
   OutputSetListItem,
@@ -691,6 +692,17 @@ export default function GovernanceOutputsPage() {
                       >
                         Deterministic checks at registration and release. A block
                         prevents release; a flag is advisory for the reviewer.
+                        <div style={{ marginTop: "4px" }}>
+                          <Link
+                            href="/docs/governance-overview#release-policy"
+                            style={{
+                              color: "var(--color-primary)",
+                              textDecoration: "none",
+                            }}
+                          >
+                            How checks work →
+                          </Link>
+                        </div>
                       </div>
                     </>
                   ) : (

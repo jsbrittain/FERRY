@@ -162,3 +162,12 @@ def test_file_count_anomaly_is_flagged(tmp_path):
         policy=ReleasePolicy(anomaly_factor=5.0),
     )
     assert "file_count_anomaly" in {finding.rule for finding in report.findings}
+
+
+def test_policy_summary_reports_version_and_results():
+    from app.services.output_policy_service import POLICY_VERSION, policy_summary
+
+    summary = policy_summary()
+    assert summary["version"] == POLICY_VERSION
+    assert {check["result"] for check in summary["checks"]} == {"flag", "block"}
+    assert any(check["label"] == "File types" for check in summary["checks"])
