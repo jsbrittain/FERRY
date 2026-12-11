@@ -261,7 +261,7 @@ class TestBuilder:
                 return {"Runtimes": {"runc": {"path": "/usr/bin/runc"}}}
 
         monkeypatch.setattr(
-            "app.builders.nextflow.docker.from_env", lambda **kwargs: FakeClient()
+            "app.builders.nextflow.docker_client", lambda *args, **kwargs: FakeClient()
         )
         (tmp_path / "ferry.yml").write_text(MANIFEST)
         (tmp_path / "nextflow.config").write_text(CONFIG)
@@ -293,7 +293,7 @@ class TestBuilder:
                 return {"Runtimes": {"runc": {}, "sysbox-runc": {}}}
 
         monkeypatch.setattr(
-            "app.builders.nextflow.docker.from_env", lambda **kwargs: FakeClient()
+            "app.builders.nextflow.docker_client", lambda *args, **kwargs: FakeClient()
         )
         (tmp_path / "ferry.yml").write_text(MANIFEST)
         (tmp_path / "nextflow.config").write_text(CONFIG)
@@ -446,7 +446,7 @@ class TestBuildContainerConfiguration:
 
         client = FakeClient()
         monkeypatch.setattr(
-            "app.builders.nextflow.docker.from_env", lambda **kwargs: client
+            "app.builders.nextflow.docker_client", lambda *args, **kwargs: client
         )
         (tmp_path / "ferry.yml").write_text(MANIFEST)
         (tmp_path / "nextflow.config").write_text(CONFIG)

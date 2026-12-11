@@ -409,9 +409,19 @@ def test_execute_request_allocates_and_releases_scratch(
             self.allocated = []
             self.released = []
 
-        def allocate(self, request_id, size_mb):
-            self.allocated.append((request_id, size_mb))
-            return analysis_dir.parent / "scratch" / request_id
+        def allocate(self, request_id, size_mb, *, shared=False):
+            from types import SimpleNamespace
+
+            self.allocated.append((request_id, size_mb, shared))
+            path = analysis_dir.parent / "scratch" / request_id
+            return SimpleNamespace(
+                path=path,
+                gid=1234,
+                layout={
+                    "work": str(path / "work"),
+                    "output": str(path / "output"),
+                },
+            )
 
         def release(self, request_id):
             self.released.append(request_id)
@@ -514,3 +524,55 @@ def test_resolve_analysis_dir_rejects_escape(tmp_path, monkeypatch):
         assert "escapes the bundle store" in str(exc)
     else:
         raise AssertionError("path escape was not rejected")
+
+
+@patch("worker.main.docker.from_env")
+@patch("worker.main.DockerExecutor")
+def test_execute_request_rejects_image_digest_mismatch(
+    mock_docker_cls,
+    mock_from_env,
+    db_session,
+    project,
+    execution_environment,
+    execution_image,
+    resource,
+    worker_test_user,
+    analysis_dir,
+    monkeypatch,
+):
+    """An image whose content no longer matches the approved digest must not run."""
+    monkeypatch.setattr("worker.main.ANALYSIS_ROOT", analysis_dir.parent)
+    execution_image.image_digest = "sha256:approved"
+    db_session.commit()
+
+    fake_client = MagicMock()
+    fake_client.images.get.return_value.id = "sha256:other"
+    mock_from_env.return_value = fake_client
+
+    bundle = _make_bundle(
+        db_session,
+        project,
+        execution_environment,
+        execution_image,
+        resource,
+        source_path=analysis_dir.name,
+    )
+    request = _make_execution_request(db_session, project, bundle, worker_test_user)
+
+    execute_request(db_session, request)
+    db_session.refresh(request)
+
+    assert request.status == ExecutionRequestStatus.FAILED
+    assert "image digest mismatch" in (request.log or "")
+    mock_docker_cls.assert_not_called()
+
+    event = (
+        db_session.query(AuditEvent)
+        .filter(
+            AuditEvent.resource_id == request.id,
+            AuditEvent.event_type == AuditEventType.EXECUTION_FAILED,
+        )
+        .first()
+    )
+    assert event is not None
+    assert event.event_metadata["failure_reason"] == "image_digest_mismatch"

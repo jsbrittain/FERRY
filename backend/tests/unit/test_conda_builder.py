@@ -68,17 +68,17 @@ class TestCondaBuilder:
             result = self.builder.dependency_hash(Path(tmp))
             assert result == hashlib.sha256(b"").hexdigest()
 
-    @patch("app.builders.conda.docker.from_env")
+    @patch("app.builders.conda.docker_client")
     @patch("app.builders.conda.shutil.copy2")
     def test_build_copies_template_and_environment_yml(
-        self, mock_copy2, mock_docker_from_env
+        self, mock_copy2, mock_docker_client
     ):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["ferry/builds/test:abc"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -98,15 +98,15 @@ class TestCondaBuilder:
         assert result.duration_seconds >= 0
         mock_client.images.build.assert_called_once()
 
-    @patch("app.builders.conda.docker.from_env")
+    @patch("app.builders.conda.docker_client")
     @patch("app.builders.conda.shutil.copy2")
-    def test_build_accepts_environment_yaml(self, mock_copy2, mock_docker_from_env):
+    def test_build_accepts_environment_yaml(self, mock_copy2, mock_docker_client):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["ferry/builds/test:def"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -125,14 +125,14 @@ class TestCondaBuilder:
         assert result.success is True
         mock_client.images.build.assert_called_once()
 
-    @patch("app.builders.conda.docker.from_env")
-    def test_build_handles_docker_exception(self, mock_docker_from_env):
+    @patch("app.builders.conda.docker_client")
+    def test_build_handles_docker_exception(self, mock_docker_client):
         mock_client = MagicMock()
         from docker.errors import DockerException
 
         mock_client.images.build.side_effect = DockerException("build failed")
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -152,9 +152,9 @@ class TestCondaBuilder:
         assert "build failed" in result.build_log
 
     @patch("app.builders.conda.shutil.rmtree")
-    @patch("app.builders.conda.docker.from_env")
+    @patch("app.builders.conda.docker_client")
     def test_build_without_environment_yml_uses_base_environment(
-        self, mock_docker_from_env, mock_rmtree
+        self, mock_docker_client, mock_rmtree
     ):
         """The dependency file is optional: absence means the micromamba base env.
 
@@ -166,7 +166,7 @@ class TestCondaBuilder:
         mock_image.tags = ["ferry/builds/test:abc"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             result = self.builder.build(
@@ -195,15 +195,15 @@ class TestCondaBuilder:
                     image_tag="ferry/builds/test:abc",
                 )
 
-    @patch("app.builders.conda.docker.from_env")
+    @patch("app.builders.conda.docker_client")
     @patch("app.builders.conda.shutil.copy2")
-    def test_build_cleans_up_context_on_success(self, mock_copy2, mock_docker_from_env):
+    def test_build_cleans_up_context_on_success(self, mock_copy2, mock_docker_client):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["test:tag"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -218,15 +218,15 @@ class TestCondaBuilder:
                 image_tag="test:tag",
             )
 
-    @patch("app.builders.conda.docker.from_env")
+    @patch("app.builders.conda.docker_client")
     @patch("app.builders.conda.shutil.copy2")
-    def test_build_with_custom_dockerfile(self, mock_copy2, mock_docker_from_env):
+    def test_build_with_custom_dockerfile(self, mock_copy2, mock_docker_client):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["ferry/builds/test:custom"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)

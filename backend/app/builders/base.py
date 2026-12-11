@@ -18,6 +18,10 @@ class BuildResult:
     image_digests: dict[str, str] = field(default_factory=dict)
     # Subset of platforms that differ from the build host's native platform.
     emulated_platforms: list[str] = field(default_factory=list)
+    # Content digest of the built image (the image ID for locally built
+    # images), and the resolved dependency set captured after the build.
+    image_digest: str = ""
+    resolved_dependencies: dict = field(default_factory=dict)
 
 
 # How often a running build re-checks free space. A build can transiently

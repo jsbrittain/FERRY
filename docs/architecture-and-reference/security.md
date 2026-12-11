@@ -264,6 +264,45 @@ can still take the guest down to that floor. The alternatives — a quarantine
 build daemon with a quota-backed data root, or a local registry — are recorded in
 #62. They become necessary if builds stop being a single-tenant concern.
 
+### Build sandbox
+
+Builds run untrusted code — dependency install hooks and custom Dockerfiles —
+so *where* they run is a policy decision, not an implementation detail.
+`app/builders/sandbox.py` resolves a `BuildPolicy` from configuration and every
+builder consumes it:
+
+- **Python / Conda** build with `docker build` on the host daemon.
+- **Nextflow** builds inside a Sysbox container with an inner daemon, then
+  commits the result.
+
+The policy selects the daemon (`BUILD_DOCKER_HOST`, for a dedicated or
+quarantined daemon), the network (`BUILD_NETWORK_MODE`, which should name a
+restricted proxy network or `none` in production, never the unrestricted
+bridge), and the memory/CPU/PID limits applied to container-based builds. The
+applied policy is recorded on the `BuildRequest` and in the build log, so a
+build can be explained after the fact. The Sysbox build also honours the
+headroom guard while it pulls images.
+
+The policy does not make a shared host daemon safe: builds still share the host
+kernel, and a separate build host is the only full mitigation. The host-daemon
+path also does not expose build-container memory limits through the Docker SDK,
+so those bounds apply to container-based builds only.
+
+Runtime images are provisioned by `bootstrap.sh` with the same
+`BUILD_NETWORK_MODE` where the build backend supports it (`none` or `host`).
+The `docker build` CLI uses BuildKit, which cannot apply `bridge` or a custom
+network name to a single build; those fall back to the default build network
+with a warning. Per-bundle builds use the Docker SDK's classic builder, which
+does support the configured network. Runtime images always build on the local
+daemon, because that is the daemon the worker uses; `BUILD_DOCKER_HOST`
+therefore applies only to per-bundle builds.
+
+Python bundles may pin dependencies with hashes
+(`pip-compile --generate-hashes`). The builder installs `requirements.txt`
+unchanged, so pip enforces the hashes and the resolved set is reproducible.
+`uv.lock` and `conda-lock` are not supported by the current runtime images,
+which ship pip and micromamba respectively.
+
 ### Scratch provisioning
 
 The host runs a root-owned XFS scratch provisioner with a Unix-socket API. The

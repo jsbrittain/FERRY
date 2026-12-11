@@ -154,6 +154,11 @@ def _bundle_to_read(bundle: AnalysisBundle, build_log: str = "") -> AnalysisBund
         parameters=bundle.parameters,
         images=bundle.images or [],
         image_platforms=bundle.image_platforms or {},
+        image_digest=getattr(bundle.execution_image, "image_digest", "") or "",
+        resolved_dependencies=getattr(
+            bundle.execution_image, "resolved_dependencies", {}
+        )
+        or {},
         source_repo=bundle.source_repo,
         source_commit=bundle.source_commit,
         requested_disk_mb=bundle.requested_disk_mb,

@@ -130,6 +130,11 @@ def build_output_zip(output_set: OutputSet, zip_path: Path) -> None:
         metadata = {
             "execution_request_id": str(execution_request.id),
             "execution_request_name": execution_request.name,
+            "image_digest": getattr(execution_image, "image_digest", "") or "",
+            "resolved_dependencies": getattr(
+                execution_image, "resolved_dependencies", {}
+            )
+            or {},
             "image_platforms": getattr(execution_image, "platforms", {}) or {},
             "image_digests": getattr(execution_image, "image_digests", {}) or {},
             "emulated_platforms": getattr(execution_image, "emulated_platforms", [])

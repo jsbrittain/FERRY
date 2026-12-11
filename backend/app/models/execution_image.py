@@ -32,6 +32,17 @@ class ExecutionImage(Base):
     )
     dependency_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     image_reference: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Content digest of the built image. Locally built images have no
+    # RepoDigest, so this is the image ID (sha256:...), which is content
+    # addressed. Empty for images built before digests were recorded.
+    image_digest: Mapped[str] = mapped_column(
+        String(71), nullable=False, default="", server_default=""
+    )
+    # The resolved dependency set captured after the build. Structured so a
+    # reviewer can diff it and the release package can carry it.
+    resolved_dependencies: Mapped[dict] = mapped_column(
+        JSON, nullable=False, default=dict, server_default=text("'{}'::json")
+    )
     builder_type: Mapped[str] = mapped_column(String(50), nullable=False)
     build_log: Mapped[str] = mapped_column(Text, nullable=False, default="")
     size_bytes: Mapped[int] = mapped_column(

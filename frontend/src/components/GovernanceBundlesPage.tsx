@@ -593,6 +593,57 @@ export default function GovernanceBundlesPage() {
                   )}
                   </section>
 
+                  {/* Artefact provenance */}
+                  {(b.image_digest || b.resolved_dependencies) && (
+                    <section aria-label="Artefact Provenance">
+                      <h3 style={sectionHeader}>Artefact</h3>
+                      <div style={detailRow}>
+                        <span style={detailLabel}>Image digest</span>
+                        <span
+                          style={{
+                            ...detailValue,
+                            fontFamily: "var(--font-mono)",
+                            fontSize: "0.75rem",
+                            wordBreak: "break-all",
+                          }}
+                        >
+                          {b.image_digest || "Not recorded"}
+                        </span>
+                      </div>
+                      {b.resolved_dependencies?.entries?.length ? (
+                        <details style={{ marginTop: "var(--spacing-xs)" }}>
+                          <summary style={{ cursor: "pointer", fontSize: "0.85rem" }}>
+                            Resolved dependencies (
+                            {b.resolved_dependencies.entries.length}
+                            {b.resolved_dependencies.format
+                              ? `, ${b.resolved_dependencies.format}`
+                              : ""}
+                            )
+                          </summary>
+                          <pre
+                            style={{
+                              marginTop: "var(--spacing-xs)",
+                              maxHeight: "200px",
+                              overflow: "auto",
+                              fontSize: "0.75rem",
+                              fontFamily: "var(--font-mono)",
+                              whiteSpace: "pre-wrap",
+                            }}
+                          >
+                            {b.resolved_dependencies.entries.join("\n")}
+                          </pre>
+                        </details>
+                      ) : (
+                        <div style={detailRow}>
+                          <span style={detailLabel}>Resolved dependencies</span>
+                          <span style={detailValue}>
+                            {b.resolved_dependencies?.error || "Not recorded"}
+                          </span>
+                        </div>
+                      )}
+                    </section>
+                  )}
+
                   {/* AI Review */}
                   <section aria-label="AI Review">
                     <AIReviewCard

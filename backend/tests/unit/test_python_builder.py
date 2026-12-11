@@ -43,17 +43,17 @@ class TestPythonBuilder:
             result = self.builder.dependency_hash(Path(tmp))
             assert result == hashlib.sha256(b"").hexdigest()
 
-    @patch("app.builders.python.docker.from_env")
+    @patch("app.builders.python.docker_client")
     @patch("app.builders.python.shutil.copy2")
     def test_build_copies_template_and_requirements(
-        self, mock_copy2, mock_docker_from_env
+        self, mock_copy2, mock_docker_client
     ):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["ferry/builds/test:abc"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -72,9 +72,9 @@ class TestPythonBuilder:
         mock_client.images.build.assert_called_once()
 
     @patch("app.builders.python.check_build_headroom")
-    @patch("app.builders.python.docker.from_env")
+    @patch("app.builders.python.docker_client")
     def test_build_aborts_when_disk_headroom_is_lost(
-        self, mock_docker_from_env, mock_check_headroom
+        self, mock_docker_client, mock_check_headroom
     ):
         from app.builders.base import BuildHeadroomError
 
@@ -82,7 +82,7 @@ class TestPythonBuilder:
         mock_client = MagicMock()
         mock_client.images.build.return_value = (MagicMock(), [{"stream": "Step 1/1"}])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -99,14 +99,14 @@ class TestPythonBuilder:
         assert result.success is False
         assert "disk floor reached" in result.build_log
 
-    @patch("app.builders.python.docker.from_env")
-    def test_build_handles_docker_exception(self, mock_docker_from_env):
+    @patch("app.builders.python.docker_client")
+    def test_build_handles_docker_exception(self, mock_docker_client):
         mock_client = MagicMock()
         from docker.errors import DockerException
 
         mock_client.images.build.side_effect = DockerException("build failed")
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -124,9 +124,9 @@ class TestPythonBuilder:
         assert "build failed" in result.build_log
 
     @patch("app.builders.python.shutil.rmtree")
-    @patch("app.builders.python.docker.from_env")
+    @patch("app.builders.python.docker_client")
     def test_build_without_requirements_uses_runtime_packages(
-        self, mock_docker_from_env, mock_rmtree
+        self, mock_docker_client, mock_rmtree
     ):
         """The dependency file is optional: absence means "no extra packages".
 
@@ -138,7 +138,7 @@ class TestPythonBuilder:
         mock_image.tags = ["ferry/builds/test:abc"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             result = self.builder.build(
@@ -166,15 +166,15 @@ class TestPythonBuilder:
                     image_tag="ferry/builds/test:abc",
                 )
 
-    @patch("app.builders.python.docker.from_env")
+    @patch("app.builders.python.docker_client")
     @patch("app.builders.python.shutil.copy2")
-    def test_build_cleans_up_context_on_success(self, mock_copy2, mock_docker_from_env):
+    def test_build_cleans_up_context_on_success(self, mock_copy2, mock_docker_client):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["test:tag"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -187,15 +187,15 @@ class TestPythonBuilder:
                 image_tag="test:tag",
             )
 
-    @patch("app.builders.python.docker.from_env")
+    @patch("app.builders.python.docker_client")
     @patch("app.builders.python.shutil.copy2")
-    def test_build_with_custom_dockerfile(self, mock_copy2, mock_docker_from_env):
+    def test_build_with_custom_dockerfile(self, mock_copy2, mock_docker_client):
         mock_client = MagicMock()
         mock_image = MagicMock()
         mock_image.tags = ["ferry/builds/test:custom"]
         mock_client.images.build.return_value = (mock_image, [])
         mock_client.images.get.return_value = None
-        mock_docker_from_env.return_value = mock_client
+        mock_docker_client.return_value = mock_client
 
         with tempfile.TemporaryDirectory() as tmp:
             bundle_path = Path(tmp)
@@ -213,3 +213,28 @@ class TestPythonBuilder:
         assert result.image_reference == "ferry/builds/test:custom"
         assert result.success
         mock_client.images.build.assert_called_once()
+
+    @patch("app.builders.python.docker_client")
+    @patch("app.builders.python.shutil.copy2")
+    def test_build_applies_network_policy(self, mock_copy2, mock_docker_client):
+        from app.core.config import settings
+
+        mock_client = MagicMock()
+        mock_image = MagicMock()
+        mock_image.tags = ["ferry/builds/test:abc"]
+        mock_client.images.build.return_value = (mock_image, [])
+        mock_client.images.get.return_value = None
+        mock_docker_client.return_value = mock_client
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_path = Path(tmp)
+            (bundle_path / "requirements.txt").write_text("numpy")
+            self.builder.build(
+                bundle_path=bundle_path,
+                dockerfile=PythonBuilder.get_template_dockerfile(),
+                base_image="ferry/python-3.13:latest",
+                image_tag="ferry/builds/test:abc",
+            )
+
+        _, kwargs = mock_client.images.build.call_args
+        assert kwargs["network_mode"] == settings.build_network_mode

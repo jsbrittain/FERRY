@@ -135,6 +135,12 @@ export interface AnalysisBundle {
   resource_identifiers: string[];
   outputs: string[];
   parameters: Record<string, unknown>;
+  image_digest?: string;
+  resolved_dependencies?: {
+    format?: string;
+    entries?: string[];
+    error?: string;
+  };
   requested_disk_mb: number;
   approved_disk_mb: number | null;
   created_at: string;
