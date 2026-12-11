@@ -124,7 +124,7 @@ The Makefile is the supported administration interface. Public targets describe 
 ```text
 make install       Full installation (target-specific)
 make uninstall     Stop and remove the environment
-make restart       Stop then start services; preserve state
+make restart       Rebuild then restart services; preserve state
 make start         Start all services
 make stop          Stop all services
 make logs          Tail container logs

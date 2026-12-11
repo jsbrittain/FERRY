@@ -162,9 +162,10 @@ start:
 stop:
 	./scripts/platform.sh compose down
 
-# Stop then start.  No image rebuild — containers restart with their
-# existing images.  Use `make upgrade` to update images.
+# Rebuild all images, then restart services.  Preserves volumes and database
+# state; `make start` starts existing images without rebuilding.
 restart:
+	./scripts/platform.sh compose build
 	./scripts/platform.sh compose down
 	./scripts/platform.sh compose up -d
 
