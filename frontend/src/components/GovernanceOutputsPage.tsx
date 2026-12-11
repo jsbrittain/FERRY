@@ -189,6 +189,7 @@ export default function GovernanceOutputsPage() {
         set?.status === "pending_review" &&
         (!policyVersion ||
           !set.policy_version ||
+          !set.policy_report?.status ||
           set.policy_version !== policyVersion);
       const outputSet = needsRecheck
         ? await recheckOutputSetPolicy(id).catch(() => getAdminOutputSet(id))
@@ -449,7 +450,9 @@ export default function GovernanceOutputsPage() {
                         const needsRecheck =
                           s.status === "pending_review" &&
                           !!policyVersion &&
-                          s.policy_version !== policyVersion;
+                          (!s.policy_version ||
+                            !s.policy_report?.status ||
+                            s.policy_version !== policyVersion);
                         if (needsRecheck) {
                           return (
                             <span
