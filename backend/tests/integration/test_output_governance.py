@@ -262,6 +262,36 @@ def test_release_rechecks_a_file_changed_after_registration(
     assert not (tmp_path / "releases" / f"{pending_output_set.id}.zip").exists()
 
 
+def test_missing_declaration_is_flagged_at_registration(
+    db_session, pending_output_set, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(output_set_service, "RELEASE_ROOT", tmp_path / "releases")
+    monkeypatch.setattr(output_set_service, "OUTPUT_ROOT", tmp_path / "outputs")
+    monkeypatch.setattr(output_service, "OUTPUT_ROOT", tmp_path / "outputs")
+
+    bundle = pending_output_set.execution_request.analysis_bundle
+    bundle.outputs = []
+    bundle.outputs_declared = False
+    db_session.commit()
+
+    output_dir = _prepare_output_dir(tmp_path, pending_output_set)
+    (output_dir / "summary.csv").write_text("a,b\n1,2\n")
+
+    report = evaluate_output_set(
+        db_session,
+        pending_output_set,
+        root=output_dir,
+        stage="registration",
+        actor_id=WORKER_USER_ID,
+    )
+    db_session.commit()
+
+    assert report["status"] == "flag"
+    assert "missing_outputs_declaration" in {
+        finding["rule"] for finding in report["findings"]
+    }
+
+
 def test_registration_evaluation_persists_report_and_audits_flag(
     db_session, pending_output_set, tmp_path, monkeypatch
 ):
