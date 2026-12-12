@@ -2,6 +2,7 @@ import uuid
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from app.builders.sandbox import BuildPolicy
 from app.models.analysis_bundle import AnalysisBundle, BuildStrategy
 from app.models.build_request import BuildRequestStatus
 from app.models.execution_environment import ExecutionEnvironment
@@ -193,3 +194,29 @@ class TestRuntimeIdentityInCacheKey:
         newer = build_with_tag("ferry/python-3.13:3.13.19")
 
         assert first.dependency_hash != newer.dependency_hash
+
+
+class TestBuildPolicyInCacheKey:
+    @patch("app.services.environment_builder_service.get_bundle_store")
+    def test_key_changes_with_build_policy(self, mock_get_store):
+        import tempfile
+
+        bundle_dir = Path(tempfile.mkdtemp())
+        (bundle_dir / "requirements.txt").write_text("numpy")
+        mock_get_store.return_value.get_path.return_value = bundle_dir
+
+        def build_with_network(mode):
+            db = MagicMock()
+            db.query.return_value.filter.return_value.first.return_value = None
+            bundle = _make_bundle(runtime="python-3.13")
+            bundle.build_strategy = BuildStrategy.INSTITUTIONAL
+            with patch(
+                "app.services.environment_builder_service.resolve_build_policy",
+                return_value=BuildPolicy(network_mode=mode),
+            ):
+                return ensure_build_request(db, bundle)
+
+        assert (
+            build_with_network("bridge").dependency_hash
+            != build_with_network("none").dependency_hash
+        )

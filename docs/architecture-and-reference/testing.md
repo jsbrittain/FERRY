@@ -100,7 +100,7 @@ Four persona acceptance tests, one per institutional role. Each validates that a
 |------|------|----------------|
 | `researcher.spec.ts` | researcher | Can create projects, create bundles, submit for review |
 | `moderator.spec.ts` | moderator | Can review and approve/reject bundles and output sets |
-| `maintainer.spec.ts` | maintainer | Can manage environments, create projects with custom builds, approve outputs |
+| `maintainer.spec.ts` | maintainer | Can manage environments and approve outputs; Custom Build requires a separate grant |
 | `administrator.spec.ts` | admin | Can create users, publish terms, view audit log |
 
 These tests do not re-validate the full pipeline. They prove capability boundaries are correctly enforced and the UI surfaces the right actions for each role.

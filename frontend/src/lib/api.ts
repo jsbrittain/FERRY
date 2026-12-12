@@ -1184,6 +1184,7 @@ export interface PlatformDefaults {
   execution_disk_limit_mb: number;
   max_execution_disk_mb: number;
   max_build_image_mb: number;
+  custom_builds_enabled: boolean;
 }
 
 export function getPlatformDefaults(): Promise<PlatformDefaults> {

@@ -135,13 +135,11 @@ class Settings(BaseSettings):
 
     image_registry_prefix: str = "ferry/builds"
 
-    # Build sandbox. Builds run on the host Docker daemon by default; point
-    # BUILD_DOCKER_HOST at a dedicated daemon to quarantine them. The network
-    # mode names the network a build may use (a restricted proxy network, or
-    # "none"); it is not, by itself, an egress allowlist. Resource limits apply
+    # Build sandbox. Builds run on the host Docker daemon, the same daemon the
+    # static check and executor use. The network mode names the network a build
+    # may use; it is not, by itself, an egress allowlist. Resource limits apply
     # to container-based builds (Nextflow); the Docker SDK does not expose them
     # for `docker build`.
-    build_docker_host: str = ""
     build_network_mode: str = "bridge"
     build_mem_limit: str = "8g"
     build_cpu_limit: float = 4.0

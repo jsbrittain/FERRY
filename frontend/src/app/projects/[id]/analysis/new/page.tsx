@@ -61,6 +61,9 @@ export default function CreateAnalysisPage() {
   const maxDiskGb = platformDefaults
     ? Math.round(platformDefaults.max_execution_disk_mb / 1024)
     : null;
+  const customBuildsAvailable =
+    !!user?.capabilities.includes("build.customize") &&
+    platformDefaults?.custom_builds_enabled === true;
 
   const toggleResource = (id: string) => {
     setSelectedResources((prev) =>
@@ -198,7 +201,7 @@ export default function CreateAnalysisPage() {
             </Link>
           ) : null}
 
-          {user?.capabilities.includes("build.customize") && (
+          {customBuildsAvailable && (
             <label
               style={{
                 display: "flex",

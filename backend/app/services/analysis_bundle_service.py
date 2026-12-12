@@ -15,6 +15,7 @@ from app.models.data_resource import DataResource
 from app.models.execution_environment import ExecutionEnvironment
 from app.models.project_data_resource import ProjectResourceAllocation
 from app.services.audit_service import create_audit_event
+from app.services.dockerfile_policy import validate_custom_dockerfile
 
 
 def validate_manifest(data: dict) -> dict:
@@ -121,6 +122,9 @@ def validate_build_strategy(
                 "Custom Build Strategy requires a Dockerfile "
                 "in the root of the Analysis Bundle"
             )
+        validation_error = validate_custom_dockerfile(dockerfile)
+        if validation_error:
+            return validation_error
 
     return None
 

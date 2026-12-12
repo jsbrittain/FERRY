@@ -352,6 +352,9 @@ export default function AnalysisDetailPage() {
   const maxDiskGb = platformDefaults
     ? Math.round(platformDefaults.max_execution_disk_mb / 1024)
     : null;
+  const customBuildsAvailable =
+    !!user?.capabilities.includes("build.customize") &&
+    platformDefaults?.custom_builds_enabled === true;
 
   // Offered by the environment itself: a workflow environment runs Nextflow, a
   // language environment runs its interpreter and a shell. With no environment
@@ -1103,7 +1106,7 @@ export default function AnalysisDetailPage() {
                 )}
               </div>
 
-              {user?.capabilities.includes("build.customize") && (
+              {(customBuildsAvailable || editBuildStrategy === "custom") && (
                 <label
                   style={{
                     display: "flex",
@@ -1118,11 +1121,12 @@ export default function AnalysisDetailPage() {
                   <input
                     type="checkbox"
                     checked={editBuildStrategy === "custom"}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      if (e.target.checked && !customBuildsAvailable) return;
                       setEditBuildStrategy(
                         e.target.checked ? "custom" : "institutional",
-                      )
-                    }
+                      );
+                    }}
                     style={{ marginTop: "2px" }}
                   />
                   <div>
@@ -1135,9 +1139,11 @@ export default function AnalysisDetailPage() {
                         color: "var(--color-text-secondary)",
                       }}
                     >
-                      {editEnvId
-                        ? `Build custom Dockerfile on top of ${environments.find((e) => e.id === editEnvId)?.display_name || "selected environment"}`
-                        : "Select an execution environment first"}
+                      {!customBuildsAvailable && editBuildStrategy === "custom"
+                        ? "Custom Build is disabled; switch to Institutional Build."
+                        : editEnvId
+                          ? `Build custom Dockerfile on top of ${environments.find((e) => e.id === editEnvId)?.display_name || "selected environment"}`
+                          : "Select an execution environment first"}
                     </div>
                   </div>
                 </label>

@@ -183,9 +183,9 @@ echo "Building analysis container images..."
 # tag is part of the execution-image cache key.
 #
 # Build policy: mirror app/builders/sandbox.py. `docker build` exposes the
-# network policy but not build-container memory/CPU limits. Runtime images are
-# built on the local daemon (the one the worker uses), so BUILD_DOCKER_HOST
-# applies only to per-bundle builds, not to provisioning.
+# network policy but not build-container memory/CPU limits. Runtime images and
+# per-bundle builds both use the local daemon (the one the worker uses); there
+# is no separate build host.
 #
 # The docker build CLI uses BuildKit, which accepts none/host/default but not
 # bridge or a custom network name for a single build. Apply what it supports

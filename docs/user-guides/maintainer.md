@@ -4,7 +4,7 @@ Task-oriented documentation for maintainers using FERRY.
 
 ## Who is a Maintainer?
 
-A maintainer has all moderator capabilities plus the authority to manage execution environments, manage data resources, and use the Custom Build strategy for analysis bundles.
+A maintainer has all moderator capabilities plus the authority to manage execution environments and manage data resources. Custom Build is available only with a separate grant and the platform setting enabled.
 
 Maintainers bridge the gap between institutional governance and platform operations. They can perform every action in the research lifecycle except user management and terms management (which require administrator-level capabilities).
 
@@ -14,7 +14,7 @@ All moderator capabilities, plus:
 - **Approve output sets**: approval creates the Release Package and releases the outputs
 - **Manage execution environments**: view and oversee the environment catalogue
 - **Manage data resources**: view and oversee the resource catalogue
-- **Custom Build**: create analysis bundles using the Custom Build strategy
+- **Custom Build**: available only when an administrator enables the platform setting and grants the `build.customize` capability
 
 ## Output release
 
@@ -43,9 +43,16 @@ Executions run on a host-provisioned XFS scratch filesystem with a per-job proje
 
 The **Custom Build** strategy allows a researcher to provide a custom `Dockerfile` that extends the institutional execution environment. This is useful when an analysis has specific system-level dependencies not covered by the curated environment.
 
-Custom Build requires the `build.customize` capability. Maintainers and administrators have this by default. It can be granted to individual researchers through the user management UI.
+Custom Build requires both the grant-only `build.customize` capability and the
+global `custom_builds_enabled` platform setting. It is disabled by default and
+must be enabled by an administrator. The capability can be granted to
+individual trusted users through the user management UI.
 
-When using Custom Build, the researcher provides a Dockerfile in the root of the bundle archive. The platform uses this Dockerfile instead of the curated institutional template when building the execution image.
+When using Custom Build, the researcher provides a Dockerfile in the root of
+the bundle archive. It must start `FROM ${BASE_IMAGE}` (the selected
+environment) or a stage derived from it; `ADD` from a URL and arbitrary base
+images are rejected. The platform uses this Dockerfile instead of the curated
+institutional template when building the execution image.
 
 ## Viewing the audit log
 

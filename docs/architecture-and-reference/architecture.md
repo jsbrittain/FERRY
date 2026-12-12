@@ -275,7 +275,10 @@ Role templates:
 The `build.customize` capability is a separately grantable permission that controls access to the Custom Build strategy. It is:
 
 - Not assigned to any role by default; it is granted explicitly to individual users.
-- Enforced at the API layer — users without it see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
+- Also requires the global `custom_builds_enabled` platform setting, which defaults to false.
+- Limited to Dockerfiles that start from the selected environment's `${BASE_IMAGE}` (or a stage derived from it); `ADD` from a URL and arbitrary `FROM`/`COPY --from` images are rejected.
+- Enforced at the API layer — users without both see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
+- Still executed on the host Docker daemon until the Sysbox build unification is delivered.
 
 This pattern (a capability that is not part of the standard role template) establishes the model for future advanced permissions.
 
@@ -296,7 +299,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources; Custom Build requires a separate grant |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is a UI concept derived from the role. The policy layer never consults personas or roles — it only checks capabilities.
@@ -737,7 +740,7 @@ Two strategies are currently supported:
 
 The strategy is enforced at submission time:
 
-- **Custom Build**: the bundle **must** contain a `Dockerfile` at its root.
+- **Custom Build**: the bundle **must** contain a validated `Dockerfile` at its root, and the platform must have `custom_builds_enabled` set and the submitter must hold the grant-only `build.customize` capability.
 - **Institutional Build**: any root-level `Dockerfile` is ignored. The execution mode determines behaviour — not file presence.
 
 The `build_strategy` metadata field is the single source of truth. Bundle contents are not inspected for institutional builds.
@@ -751,13 +754,19 @@ ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 ```
 
-`BASE_IMAGE` is the image reference of the selected Execution Environment. A researcher using Custom Build is expected to extend this image. Technically, the Dockerfile could ignore `BASE_IMAGE` and start from any base, but doing so breaks the execution contract — the resulting image may lack required directories (`/analysis`, `/data`, `/output`), the `nobody` user, and other runtime assumptions. Execution failures from this are self-correcting: the researcher updates their Dockerfile to match the contract.
+`BASE_IMAGE` is the image reference of the selected Execution Environment. The
+Dockerfile may use additional stages derived from `${BASE_IMAGE}`, but it may
+not start from an arbitrary base image. `ADD` from a URL and `COPY --from`
+referencing an image outside those stages are rejected. This keeps
+daemon-side image and URL fetches out of the custom-build path.
 
-The platform does not parse or validate Dockerfile content. The execution contract is enforced through natural execution failure, not static analysis.
+#### Capability and setting
 
-#### Capability
-
-Custom Build requires the `build.customize` capability. This is granted to trusted roles (maintainer, admin) and can be assigned to individual users through the admin user management interface. Researchers without this capability see only "Institutional Build" as an option.
+Custom Build requires both the grant-only `build.customize` capability and the
+global `custom_builds_enabled` platform setting. Custom builds are disabled by
+default. An administrator enables them in platform settings and grants the
+capability to trusted users; users without both see only "Institutional Build"
+in the UI and receive a policy error from the API.
 
 ### Governance Lifecycle
 
@@ -1388,7 +1397,7 @@ Cache lookup: (execution_environment_id, dependency_hash)
 
 ### Provenance
 
-The Build Strategy is recorded on the Analysis Bundle as explicit metadata (`build_strategy`). The dependency hash captures the content of both the dependency file and (for Custom Build) the custom Dockerfile. The `ExecutionImage` record captures the build outcome. Together, these provide a complete provenance chain for every execution image, regardless of strategy.
+The Build Strategy is recorded on the Analysis Bundle as explicit metadata (`build_strategy`). The dependency hash captures the content of both the dependency file and (for Custom Build) the custom Dockerfile, the runtime identity, and the build-policy fingerprint. The `ExecutionImage` record captures the build outcome. Together, these provide a complete provenance chain for every execution image, regardless of strategy.
 
 ### Retention and collection
 
@@ -1467,7 +1476,7 @@ frontend/e2e/
 Each persona test validates that a specific institutional role can complete its assigned responsibilities through the UI. These tests do not re-validate the full pipeline — they prove capability boundaries are correctly enforced.
 
 - **Administrator**: create users, publish terms, view audit log
-- **Maintainer**: manage environments, create projects with custom builds, approve outputs
+- **Maintainer**: manage environments, approve outputs; Custom Build requires a separate grant
 - **Moderator**: review and approve/reject bundles and output sets
 - **Researcher**: create projects, create bundles, submit for review
 

@@ -98,8 +98,8 @@ class CondaBuilder(EnvironmentBuilder):
                     "[build] no environment.yml: using the micromamba base environment"
                 )
             build_log_lines: list[str] = [
-                f"[build] sandbox: network={policy.network_mode} "
-                f"daemon={policy.docker_host or 'default'}",
+                f"[build] sandbox={policy.sandbox} network={policy.network_mode} "
+                f"limits_applied={policy.limits_applied}",
                 dependency_note,
             ]
             try:

@@ -272,10 +272,10 @@ class NextflowBuilder(EnvironmentBuilder):
 
         started = time.time()
         log_lines = [f"[build] runtime image: {base_image}"]
-        policy = resolve_build_policy()
+        policy = resolve_build_policy(sandbox="sysbox-runc")
         log_lines.append(
-            f"[build] sandbox: runtime=sysbox-runc network={policy.network_mode} "
-            f"daemon={policy.docker_host or 'default'} "
+            f"[build] sandbox={policy.sandbox} runtime=sysbox-runc "
+            f"network={policy.network_mode} "
             f"mem={policy.mem_limit or 'unbounded'} "
             f"cpus={policy.nano_cpus / 1e9 if policy.nano_cpus else 'unbounded'} "
             f"pids={policy.pids_limit or 'unbounded'}"

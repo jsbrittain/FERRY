@@ -718,7 +718,7 @@ An HTTP middleware logs each request after completion:
 - **Institutional assets** (Data Resources, Execution Environments) are registered automatically via lifespan startup from YAML manifests.
 - **Researcher artefacts** (Projects, Analysis Bundles, Execution Requests) are created by users through the application. Projects have members (ProjectMembership) in addition to the owner/creator.
 - **Internal system artefacts** (AIBundleReview, BuildRequest, ExecutionImage, OutputSet) are created by background tasks and workers during platform operation.
-- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`, where `dependency_hash` includes the environment's runtime identity (`runtime:image_reference:digest`) for institutional and custom builds alike. The worker records `runtime_digest` from the image ID at startup and on a 60-second loop, because `bootstrap.sh` rebuilds environment images under an unchanged tag whenever their build context changes: the tag alone would let a cached image built from the predecessor be reused silently.
+- **Environment Builder subsystem** transforms Analysis Bundle dependency specifications into reusable Execution Images via curated Dockerfile templates. Builds are driven by `BuildRequest` work items processed by the worker alongside execution requests. `ExecutionImage` records serve as a content-addressable cache keyed by `(execution_environment_id, dependency_hash)`, where `dependency_hash` includes the environment's runtime identity (`runtime:image_reference:digest`) and the build-policy fingerprint, for institutional and custom builds alike. Builds, static checks and execution all use the same local Docker daemon; `BUILD_DOCKER_HOST` is not supported. The worker records `runtime_digest` from the image ID at startup and on a 60-second loop, because `bootstrap.sh` rebuilds environment images under an unchanged tag whenever their build context changes: the tag alone would let a cached image built from the predecessor be reused silently.
 
 **Nextflow image platform resolution.** Before building a workflow execution image, the builder resolves each declared task image against the execution host architecture. It prefers the native variant; when none exists it falls back to `EXECUTION_EMULATION_PLATFORM` (default `linux/amd64`) if `EXECUTION_EMULATION_ENABLED` is true. The pulled image's architecture is verified after pull, because a single-manifest registry image may be returned for any requested platform. Resolved platforms, registry digests, and emulated platforms are stored on `ExecutionImage`; the platform and emulation state are recorded in execution audit metadata and `execution_metadata.json`. `ferry.yml` may carry an optional `platform` override (`auto` default, `native`, or an explicit OS/architecture); normal bundles omit it.
 - **Auth framework** (capabilities, roles, role–capability mappings) is seeded by `auth_framework_seeder.seed_auth_framework()` on first use (idempotent).
@@ -733,7 +733,7 @@ FERRY defines four institutional personas, each with a distinct scope of respons
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create analysis bundles, submit for review, request execution |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources; Custom Build requires a separate grant |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is a UI concept derived from the role. The policy layer never consults personas or roles — it only checks capabilities.
@@ -773,7 +773,9 @@ granting or revoking an advanced capability is audited
 The `build.customize` capability is a separate, grantable permission that controls access to the Custom Build strategy. It is:
 
 - Not assigned to any role by default; it is granted explicitly to individual users.
-- Enforced at the API layer — users without it see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
+- Enforced at the API layer together with the global `custom_builds_enabled` platform setting, which defaults to false. Users without both see only "Institutional Build" in the UI and receive a policy error if they attempt to submit a Custom Build bundle.
+- Limited to Dockerfiles that start from the selected environment's `${BASE_IMAGE}` (or a stage derived from it); `ADD` from a URL and arbitrary `FROM`/`COPY --from` images are rejected.
+- Still executed on the host Docker daemon until the Sysbox build unification is delivered.
 
 This pattern (a capability that is not part of the standard role template) establishes the model for future advanced permissions.
 
@@ -1027,7 +1029,7 @@ frontend/e2e/
 Each persona test validates that a specific institutional role can complete its assigned responsibilities through the UI. These tests do not re-validate the full pipeline — they prove capability boundaries are correctly enforced.
 
 - **Administrator**: create users, publish terms, view audit log
-- **Maintainer**: manage environments, create projects with custom builds, approve outputs
+- **Maintainer**: manage environments, approve outputs; Custom Build requires a separate grant
 - **Moderator**: review and approve/reject bundles and output sets
 - **Researcher**: create projects, create bundles, submit for review
 

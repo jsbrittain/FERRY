@@ -13,44 +13,88 @@ Two sandbox mechanisms exist today:
 
 Both consume the same :class:`BuildPolicy`. The policy does not make a shared
 host daemon safe: the build still shares the host kernel. It makes the build's
-environment explicit and auditable, and lets an operator point builds at a
-dedicated or restricted daemon. A separate build host remains the only full
-mitigation for kernel exposure.
+environment explicit and auditable. A separate build host remains the only full
+mitigation for kernel exposure, and is not currently supported.
 
 The headroom guard measures the worker's filesystem. A build sent to a remote
-daemon consumes that host's disk instead, so it must be monitored there.
+daemon would consume that host's disk instead, so it would have to be monitored
+there; builds and execution therefore use the same local daemon.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import logging
+import os
 from dataclasses import asdict, dataclass
 
 import docker
 
 from app.core.config import settings
 
+logger = logging.getLogger("builders.sandbox")
+_warned_about_build_docker_host = False
+
 
 @dataclass(frozen=True)
 class BuildPolicy:
     """The environment a build is allowed to run in."""
 
-    docker_host: str = ""
+    sandbox: str = "host-daemon"
     network_mode: str = "bridge"
+    egress: str = "unrestricted"
     mem_limit: str | None = None
     nano_cpus: int | None = None
     pids_limit: int | None = None
     headroom_check: bool = True
+    limits_applied: bool = False
 
     def describe(self) -> dict:
         """Serialisable provenance recorded on the BuildRequest."""
         return asdict(self)
 
+    def fingerprint(self) -> str:
+        """Stable identity of the security-relevant policy.
 
-def resolve_build_policy() -> BuildPolicy:
-    """Read the build policy from application settings."""
+        Mixed into the execution-image cache key so tightening the policy (for
+        example changing the build network) invalidates images built under the
+        previous policy.
+        """
+        payload = {
+            "sandbox": self.sandbox,
+            "network_mode": self.network_mode,
+            "egress": self.egress,
+            "mem_limit": self.mem_limit,
+            "nano_cpus": self.nano_cpus,
+            "pids_limit": self.pids_limit,
+            "headroom_check": self.headroom_check,
+            "limits_applied": self.limits_applied,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+
+
+def resolve_build_policy(sandbox: str = "host-daemon") -> BuildPolicy:
+    """Read the build policy from application settings.
+
+    ``sandbox`` is the mechanism the builder actually uses. Python/Conda build
+    on the host daemon; Nextflow builds in Sysbox. Recording the real mechanism
+    keeps provenance and the cache key truthful.
+    """
+    global _warned_about_build_docker_host
+    if os.environ.get("BUILD_DOCKER_HOST") and not _warned_about_build_docker_host:
+        logger.warning(
+            "BUILD_DOCKER_HOST is no longer supported: builds run on the same "
+            "local daemon as static checks and execution."
+        )
+        _warned_about_build_docker_host = True
+    network_mode = settings.build_network_mode or "bridge"
     return BuildPolicy(
-        docker_host=settings.build_docker_host,
-        network_mode=settings.build_network_mode or "bridge",
+        sandbox=sandbox,
+        network_mode=network_mode,
+        egress="none" if network_mode == "none" else "unrestricted",
         mem_limit=settings.build_mem_limit or None,
         nano_cpus=(
             int(settings.build_cpu_limit * 1e9)
@@ -59,19 +103,21 @@ def resolve_build_policy() -> BuildPolicy:
         ),
         pids_limit=settings.build_pids_limit or None,
         headroom_check=settings.build_headroom_check,
+        limits_applied=sandbox != "host-daemon",
     )
 
 
 def docker_client(
     policy: BuildPolicy | None = None, *, timeout: int | None = None
 ) -> docker.DockerClient:
-    """Return a client for the daemon the policy selects."""
-    policy = policy or resolve_build_policy()
+    """Return a client for the local daemon.
+
+    ``policy`` is accepted for call-site symmetry and future sandbox backends,
+    but builds, checks and execution must use the same daemon.
+    """
     kwargs: dict = {}
     if timeout is not None:
         kwargs["timeout"] = timeout
-    if policy.docker_host:
-        return docker.DockerClient(base_url=policy.docker_host, **kwargs)
     return docker.from_env(**kwargs)
 
 

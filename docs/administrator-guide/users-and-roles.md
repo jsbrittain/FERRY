@@ -20,7 +20,7 @@ FERRY defines four personas, each mapped to a role with a distinct scope of resp
 |---------|------|------------------|
 | **Researcher** | `researcher` | Create projects, create and edit analysis bundles, submit bundles for review, request execution of approved bundles, download released outputs |
 | **Moderator** | `moderator` | All researcher capabilities plus: review and approve/reject bundles, review and approve/reject output sets |
-| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources, use Custom Build |
+| **Maintainer** | `maintainer` | All moderator capabilities plus: manage execution environments, manage data resources; Custom Build requires a separate grant |
 | **Administrator** | `admin` | All capabilities including: user management, terms management, full audit access |
 
 The persona is surfaced in the UI (homepage quick actions, Projects list filtering, header) but the policy layer never consults roles — it checks capabilities only.
@@ -49,8 +49,8 @@ The platform defines the following capabilities:
 | `terms.manage` | Publish and manage terms of service | Admin |
 | `settings.manage` | View and update platform settings | Admin |
 | `audit.read` | Query the audit ledger | Admin |
-| `build.customize` | Use Custom Build strategy | Maintainer, Admin |
-| `governance.self_regulate` | Bypass self-moderation prevention | (grantable via advanced capabilities) |
+| `build.customize` | Use Custom Build strategy | Grant-only |
+| `governance.self_regulate` | Bypass self-moderation prevention | Grant-only |
 
 ## Creating users
 

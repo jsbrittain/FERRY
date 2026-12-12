@@ -115,6 +115,16 @@ def _require_capability(current_user: User, capability: Capability) -> None:
         )
 
 
+def _require_custom_build_access(db: Session, current_user: User) -> None:
+    """Custom builds require both the capability and the platform switch."""
+    _require_capability(current_user, Capability.BUILD_CUSTOMIZE)
+    if not get_setting_bool(db, SettingKey.CUSTOM_BUILDS_ENABLED, default=False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Custom Build is disabled on this platform",
+        )
+
+
 def _require_bundle_owner(bundle: AnalysisBundle, current_user: User) -> None:
     """Only the bundle's creator may edit its metadata or contents."""
     if current_user.id != bundle.created_by_id:
@@ -122,6 +132,14 @@ def _require_bundle_owner(bundle: AnalysisBundle, current_user: User) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden",
         )
+
+
+def _require_bundle_edit_access(
+    db: Session, bundle: AnalysisBundle, current_user: User
+) -> None:
+    _require_bundle_owner(bundle, current_user)
+    if bundle.build_strategy == BuildStrategy.CUSTOM:
+        _require_custom_build_access(db, current_user)
 
 
 router = APIRouter()
@@ -466,8 +484,9 @@ def put_project_bundle(
             detail=f"Cannot edit bundle in state: {bundle.status.value}",
         )
 
-    if data.build_strategy == BuildStrategy.CUSTOM:
-        _require_capability(current_user, Capability.BUILD_CUSTOMIZE)
+    resulting_strategy = data.build_strategy or bundle.build_strategy
+    if resulting_strategy == BuildStrategy.CUSTOM:
+        _require_custom_build_access(db, current_user)
 
     try:
         updated = update_bundle(db, bundle_id, data.model_dump(exclude_none=True))
@@ -503,7 +522,7 @@ def post_project_bundle(
     require_project_membership(db, current_user, project_id)
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     if data.build_strategy == BuildStrategy.CUSTOM:
-        _require_capability(current_user, Capability.BUILD_CUSTOMIZE)
+        _require_custom_build_access(db, current_user)
     bundle = create_bundle(db, data.model_dump(), project_id, current_user.id)
     return _bundle_to_read(bundle)
 
@@ -537,7 +556,7 @@ async def post_project_bundle_upload(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
 
     if build_strategy == BuildStrategy.CUSTOM:
-        _require_capability(current_user, Capability.BUILD_CUSTOMIZE)
+        _require_custom_build_access(db, current_user)
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(
@@ -594,6 +613,16 @@ async def post_project_bundle_upload(
         )
 
     update_bundle(db, bundle.id, {"source_path": store_path})
+
+    strategy_error = validate_build_strategy(bundle, store.get_path(bundle.id))
+    if strategy_error:
+        store.delete(bundle.id)
+        db.delete(bundle)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=strategy_error,
+        )
 
     # A Nextflow bundle must declare its container images. Reading the manifest
     # here makes the image set reviewable state, and turns a missing or
@@ -663,7 +692,7 @@ def post_submit_bundle(
         )
 
     if bundle.build_strategy == BuildStrategy.CUSTOM:
-        _require_capability(current_user, Capability.BUILD_CUSTOMIZE)
+        _require_custom_build_access(db, current_user)
 
     _require_resource_terms_accepted(db, current_user, bundle.data_resources)
 
@@ -1097,7 +1126,7 @@ def post_bundle_files_upload(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
-    _require_bundle_owner(bundle, current_user)
+    _require_bundle_edit_access(db, bundle, current_user)
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(
@@ -1135,7 +1164,7 @@ def post_bundle_files_import(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
-    _require_bundle_owner(bundle, current_user)
+    _require_bundle_edit_access(db, bundle, current_user)
 
     if not file.filename or not file.filename.endswith(".zip"):
         raise HTTPException(
@@ -1173,7 +1202,7 @@ def post_bundle_files_single(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
-    _require_bundle_owner(bundle, current_user)
+    _require_bundle_edit_access(db, bundle, current_user)
 
     if not file.filename:
         raise HTTPException(
@@ -1214,7 +1243,7 @@ def delete_bundle_file(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
-    _require_bundle_owner(bundle, current_user)
+    _require_bundle_edit_access(db, bundle, current_user)
 
     store = get_bundle_store()
     try:
@@ -1249,7 +1278,7 @@ def delete_bundle_files(
     _require_capability(current_user, Capability.BUNDLE_CREATE)
     bundle = _get_project_bundle(bundle_id, project_id, db)
     _require_draft_status(bundle)
-    _require_bundle_owner(bundle, current_user)
+    _require_bundle_edit_access(db, bundle, current_user)
 
     store = get_bundle_store()
     store.clear_contents(bundle.id)

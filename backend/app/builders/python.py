@@ -84,8 +84,8 @@ class PythonBuilder(EnvironmentBuilder):
 
             start = time.time()
             build_log_lines: list[str] = [
-                f"[build] sandbox: network={policy.network_mode} "
-                f"daemon={policy.docker_host or 'default'}",
+                f"[build] sandbox={policy.sandbox} network={policy.network_mode} "
+                f"limits_applied={policy.limits_applied}",
                 f"[build] installing packages from {DEPENDENCY_FILE}"
                 if has_dependencies
                 else (

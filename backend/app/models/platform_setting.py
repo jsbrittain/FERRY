@@ -12,6 +12,7 @@ class SettingKey(str, enum.Enum):
     PREVENT_SELF_MODERATION = "prevent_self_moderation"
     AUTO_EXECUTE_APPROVED_BUNDLES = "auto_execute_approved_bundles"
     MAX_TASK_DURATION_SECONDS = "max_task_duration_seconds"
+    CUSTOM_BUILDS_ENABLED = "custom_builds_enabled"
 
     @classmethod
     def all_values(cls) -> set[str]:

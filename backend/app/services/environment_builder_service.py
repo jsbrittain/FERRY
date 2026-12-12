@@ -5,6 +5,7 @@ import uuid
 from sqlalchemy.orm import Session
 
 from app.builders.registry import registry
+from app.builders.sandbox import resolve_build_policy
 from app.models.analysis_bundle import (
     AnalysisBundle,
     BuildStrategy,
@@ -77,6 +78,15 @@ def ensure_build_request(db: Session, bundle: AnalysisBundle) -> BuildRequest | 
         dependency_hash = hashlib.sha256(
             f"{dependency_hash}:{identity}".encode("utf-8")
         ).hexdigest()
+
+    # The build sandbox is part of the artefact. Tightening the policy must not
+    # silently reuse an image built under the previous one.
+    policy_fingerprint = resolve_build_policy(
+        sandbox="sysbox-runc" if builder.identifier() == "nextflow" else "host-daemon"
+    ).fingerprint()
+    dependency_hash = hashlib.sha256(
+        f"{dependency_hash}:{policy_fingerprint}".encode("utf-8")
+    ).hexdigest()
 
     # Always enqueue: even with a cached image the static check has to run, so
     # the worker decides between a cached build and a full one.

@@ -101,11 +101,17 @@ This means:
 The `build.customize` capability is a separately grantable permission that
 controls access to the Custom Build strategy. It is:
 
-- Assigned to `maintainer` and `admin` roles by default.
-- Grantable to individual users through the user management UI.
-- Enforced at the API layer — users without it see only "Institutional Build"
-  in the UI and receive a policy error if they attempt to submit a Custom
-  Build bundle.
+- Not assigned to any role by default; an administrator grants it explicitly.
+- Also requires the global `custom_builds_enabled` platform setting, which
+  defaults to false.
+- Limited to Dockerfiles that start from the selected environment's
+  `${BASE_IMAGE}` (or a stage derived from it); `ADD` from a URL and arbitrary
+  `FROM`/`COPY --from` images are rejected.
+- Enforced at the API layer — users without both the capability and the setting
+  see only "Institutional Build" in the UI and receive a policy error if they
+  attempt to submit a Custom Build bundle.
+- Still executed on the host Docker daemon until the Sysbox build unification is
+  delivered.
 
 ### Capability Enforcement
 
@@ -333,18 +339,28 @@ builder consumes it:
 - **Nextflow** builds inside a Sysbox container with an inner daemon, then
   commits the result.
 
-The policy selects the daemon (`BUILD_DOCKER_HOST`, for a dedicated or
-quarantined daemon), the network (`BUILD_NETWORK_MODE`, which should name a
-restricted proxy network or `none` in production, never the unrestricted
-bridge), and the memory/CPU/PID limits applied to container-based builds. The
-applied policy is recorded on the `BuildRequest` and in the build log, so a
-build can be explained after the fact. The Sysbox build also honours the
-headroom guard while it pulls images.
+The policy records the sandbox strategy, the network, the configured limits and
+whether those limits were actually applied. The applied policy is recorded on
+the `BuildRequest` and in the build log, so a build can be explained after the
+fact. The Sysbox build also honours the headroom guard while it pulls images.
 
-The policy does not make a shared host daemon safe: builds still share the host
-kernel, and a separate build host is the only full mitigation. The host-daemon
-path also does not expose build-container memory limits through the Docker SDK,
-so those bounds apply to container-based builds only.
+Builds run on the same local daemon as the static check and execution.
+`BUILD_DOCKER_HOST` is not supported: a separate build daemon would produce an
+image the check and executor cannot see. The host-daemon path also does not
+expose build-container memory limits through the Docker SDK, so those bounds
+apply to container-based builds only; the provenance records
+`limits_applied=false` for Python/Conda.
+
+`BUILD_NETWORK_MODE` names the network a build may use. It is not, by itself,
+an egress allowlist, and the current default is the unrestricted bridge.
+Tightening egress is tracked separately.
+
+Custom Build is disabled by default and requires both the global
+`custom_builds_enabled` setting and the grant-only `build.customize`
+capability. When enabled, the Dockerfile must start from the selected
+environment's `${BASE_IMAGE}` (or a stage derived from it); `ADD` from a URL
+and arbitrary `FROM`/`COPY --from` images are rejected. The build still runs on
+the host daemon until the Sysbox build unification is delivered.
 
 Runtime images are provisioned by `bootstrap.sh` with the same
 `BUILD_NETWORK_MODE` where the build backend supports it (`none` or `host`).
@@ -352,8 +368,7 @@ The `docker build` CLI uses BuildKit, which cannot apply `bridge` or a custom
 network name to a single build; those fall back to the default build network
 with a warning. Per-bundle builds use the Docker SDK's classic builder, which
 does support the configured network. Runtime images always build on the local
-daemon, because that is the daemon the worker uses; `BUILD_DOCKER_HOST`
-therefore applies only to per-bundle builds.
+daemon, because that is the daemon the worker uses.
 
 Python bundles may pin dependencies with hashes
 (`pip-compile --generate-hashes`). The builder installs `requirements.txt`

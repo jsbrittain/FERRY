@@ -685,7 +685,9 @@ def process_build(db: Session, build: BuildRequest) -> None:
         )
         return
 
-    policy = resolve_build_policy()
+    policy = resolve_build_policy(
+        sandbox="sysbox-runc" if build.builder_type == "nextflow" else "host-daemon"
+    )
     # Record the environment the build actually runs in. This is provenance:
     # the worker's settings, not the request's, are authoritative. A cache hit
     # returns above without claiming a policy it did not apply.
@@ -700,8 +702,8 @@ def process_build(db: Session, build: BuildRequest) -> None:
         f"[build] base_image={env.image_reference}\n"
         f"[build] image_tag={tag}\n"
         f"[build] bundle_path={bundle_path}\n"
-        f"[build] sandbox: network={policy.network_mode} "
-        f"daemon={policy.docker_host or 'default'}"
+        f"[build] sandbox={policy.sandbox} network={policy.network_mode} "
+        f"limits_applied={policy.limits_applied}"
     )
 
     bundle.build_status = AnalysisBundleBuildStatus.ENVIRONMENT_BUILDING

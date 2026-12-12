@@ -129,6 +129,7 @@ export default function AdminSettingsPage() {
       const labels: Record<string, string> = {
         ai_review_enabled: "AI-assisted bundle review",
         prevent_self_moderation: "Governance independence",
+        custom_builds_enabled: "Custom Build",
       };
       setSuccess(
         `${labels[key] || key} ${newValue === "true" ? "enabled" : "disabled"}`,
@@ -147,6 +148,7 @@ export default function AdminSettingsPage() {
   const aiEnabled = settings?.["ai_review_enabled"] === "true";
   const moderationEnabled = settings?.["prevent_self_moderation"] !== "false";
   const autoExecuteEnabled = settings?.["auto_execute_approved_bundles"] !== "false";
+  const customBuildsEnabled = settings?.["custom_builds_enabled"] === "true";
   const aiUnavailable = aiStatus !== null && !aiStatus.ready;
   const toggleDisabled = saving === "ai_review_enabled" || (aiUnavailable && !aiEnabled);
 
@@ -358,6 +360,53 @@ export default function AdminSettingsPage() {
             {saving === "auto_execute_approved_bundles"
               ? "..."
               : autoExecuteEnabled
+                ? "Enabled"
+                : "Disabled"}
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ maxWidth: "600px", marginTop: "var(--spacing-lg)" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <div>
+            <h3 style={{ fontSize: "1rem", fontWeight: 600, margin: 0 }}>
+              Enable Custom Build
+            </h3>
+            <p
+              style={{
+                fontSize: "0.85rem",
+                color: "var(--color-text-secondary)",
+                marginTop: "var(--spacing-xs)",
+                marginBottom: 0,
+              }}
+            >
+              When enabled, users with the grant-only <code>build.customize</code>{" "}
+              capability may supply a validated Dockerfile. Custom builds remain
+              disabled by default and run on the host build daemon.
+            </p>
+          </div>
+          <button
+            className="btn"
+            onClick={() => handleToggle("custom_builds_enabled", customBuildsEnabled ? "true" : "false")}
+            disabled={saving === "custom_builds_enabled"}
+            style={{
+              minWidth: "80px",
+              background: customBuildsEnabled ? "#d4edda" : "#f0f0f0",
+              color: customBuildsEnabled ? "#155724" : "#666",
+              border: customBuildsEnabled ? "1px solid #c3e6cb" : "1px solid #ddd",
+              opacity: saving === "custom_builds_enabled" ? 0.5 : 1,
+              cursor: saving === "custom_builds_enabled" ? "not-allowed" : "pointer",
+            }}
+          >
+            {saving === "custom_builds_enabled"
+              ? "..."
+              : customBuildsEnabled
                 ? "Enabled"
                 : "Disabled"}
           </button>

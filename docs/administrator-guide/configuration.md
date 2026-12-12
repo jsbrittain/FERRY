@@ -134,6 +134,15 @@ Logs are written to stderr in a structured format with UTC timestamps. Module lo
 
 AI-assisted review is controlled through the admin settings page (Admin → Settings → Enable AI-assisted bundle review), not by an environment variable.
 
+### Custom builds
+
+Custom Build is disabled by default. An administrator must enable it under
+Admin → Settings → Enable Custom Build **and** grant the grant-only
+`build.customize` capability to a trusted user. When enabled, the bundle
+Dockerfile must start from the selected environment's `${BASE_IMAGE}`; `ADD`
+from a URL and arbitrary base images are rejected. Custom builds still run on
+the host build daemon until the Sysbox build unification is delivered.
+
 The Ollama service runs behind a Docker Compose profile and must be started separately:
 
 ```bash

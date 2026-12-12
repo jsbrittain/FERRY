@@ -25,8 +25,12 @@ output/             # Local test output (not included in upload)
 
 If your bundle uses the **Custom Build** strategy, include a `Dockerfile` at the root
 of the ZIP. The Dockerfile receives `ARG BASE_IMAGE` (the selected execution environment's
-image reference) and extends the institutional environment. Custom Build requires the
-`build.customize` capability.
+image reference) and must start `FROM ${BASE_IMAGE}` or a stage derived from it.
+`ADD` from a URL and arbitrary base images are rejected.
+
+Custom Build requires both the grant-only `build.customize` capability and the
+platform setting `custom_builds_enabled`; it is disabled by default. Ask an
+administrator if you need it.
 
 ### Entrypoint
 
